@@ -455,6 +455,13 @@ function niceStep125(x) {
   const f = x / pow;
   return (f <= 2 ? 2 : f <= 5 ? 5 : 10) * pow;
 }
+// Experiment flags (bench profiling on embedded GPUs): ?gridscreen draws the grid in screen space
+// (near-clipped in world coords as before, then projected with w2s: a projected straight line is
+// still straight) as hairlines in one drawPoints call, instead of one drawLine per line under the
+// perspective matrix, which Skia rasterizes on the CPU on GPUs without its fast paths (WebGL 1);
+// ?gridnoaa turns its anti-aliasing off.
+const GRID_SCREEN = new URLSearchParams(location.search).has('gridscreen');
+const GRID_NOAA = new URLSearchParams(location.search).has('gridnoaa');
 function drawGridSk(canvas) {
   const disp = config && config.display;
   if (!disp || !disp.gridVisible) return; // honour Display.GridVisible
@@ -473,10 +480,17 @@ function drawGridSk(canvas) {
   // plane. (Per-vertex screen projection garbles any line crossing behind a tilted
   // camera.) Every line is 1 CSS px wide at any zoom, as AgOpenGPS's 1 px grid: the width is one
   // pixel in world metres (1 / pxPerM), with no metre floor, so zooming in doesn't thicken it (#496).
-  SKP.gridMinor.setStrokeWidth(1 / pxPerM);
+  if (GRID_NOAA) SKP.gridMinor.setAntiAlias(false);
+  SKP.gridMinor.setStrokeWidth(GRID_SCREEN ? 0 : 1 / pxPerM); // 0 = hairline: 1 device px
   canvas.save();
-  canvas.concat(perspM);
-  const line = (e1, n1, e2, n2) => {
+  if (!GRID_SCREEN) canvas.concat(perspM);
+  const segs = GRID_SCREEN ? [] : null;
+  const line = GRID_SCREEN ? (e1, n1, e2, n2) => {
+    const c = clipNear(e1, n1, e2, n2); // returns WORLD coords
+    if (!c) return;
+    const a = w2s(c[0], c[1]), b = w2s(c[2], c[3]);
+    segs.push(a[0], a[1], b[0], b[1]);
+  } : (e1, n1, e2, n2) => {
     const c = clipNear(e1, n1, e2, n2); // returns WORLD coords
     if (c) canvas.drawLine(c[0] - camE, c[1] - camN, c[2] - camE, c[3] - camN, SKP.gridMinor); // camera-relative
   };
@@ -484,6 +498,7 @@ function drawGridSk(canvas) {
     line(k * spacing, minN, k * spacing, maxN);
   for (let k = Math.ceil(minN / spacing); k * spacing <= maxN; k++)
     line(minE, k * spacing, maxE, k * spacing);
+  if (segs && segs.length) canvas.drawPoints(CK.PointMode.Lines, segs, SKP.gridMinor);
   canvas.restore();
 }
 // Implement hitch line: yellow line from the vehicle hitch pivot to the tool, drawn

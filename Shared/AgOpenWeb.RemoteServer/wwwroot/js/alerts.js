@@ -224,7 +224,12 @@ function readMaxTextureSide() {
     // The context CanvasKit made: asking for the same type returns it, not a new one.
     const gl = ckcv.getContext('webgl2') || ckcv.getContext('webgl');
     if (!gl) return 0;
-    return Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), gl.getParameter(gl.MAX_RENDERBUFFER_SIZE)) | 0;
+    const side = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), gl.getParameter(gl.MAX_RENDERBUFFER_SIZE)) | 0;
+    // Developer option ?maxtexture=N: report at most N, so the host builds a coarser coverage grid.
+    // For devices whose GPU takes big textures but whose memory can't hold them (the coverage
+    // texture at 8192 a side is ~100 MB, plus snapshots, on a 1 GB board with unified memory).
+    const cap = parseInt(new URLSearchParams(location.search).get('maxtexture'), 10);
+    return cap > 2 ? Math.min(side, cap) : side;
   } catch (e) { return 0; }
 }
 function reportMaxTexture() {
@@ -360,6 +365,7 @@ function clientDiagReport() {
     }
   }
   if (_ftSlowest) put('slowest', _ftSlowest.text + '; ' + Math.round((Date.now() - _ftSlowest.at) / 60000) + ' min ago');
+  if (_drawProf) put('layers', _drawProf.report());
   put('canvas', ckcv.width + 'x' + ckcv.height);
   put('dpr', (window.devicePixelRatio || 1).toFixed(2) + (dpr !== (window.devicePixelRatio || 1) ? ' (drawn at ' + dpr + ')' : ''));
   put('screen', screen.width + 'x' + screen.height);
@@ -375,6 +381,45 @@ function sendClientDiag() { try { transport.send('diag.client|' + clientDiagRepo
 // key=value text as diag.client: WebGL renderer, fps, draw time, frame rate) as a GET to <url>
 // with the report in ?diag=. For measuring kiosk browsers on embedded targets that have no
 // devtools. Off unless the page is opened with the parameter; only http(s) URLs are used.
+// Developer option ?drawprof: time each layer renderSkia draws (the global functions it calls,
+// found in its source) and add the costliest to the draw report as layers=name mean/max ms, plus
+// 'flush' (Skia's GPU submit after renderSkia, from the frame's draw time). Nested layer calls count
+// toward the outermost one only. Off unless the page is opened with the parameter.
+let _drawProf = null;
+if (new URLSearchParams(location.search).has('drawprof')) {
+  window.addEventListener('load', () => {
+    if (typeof renderSkia !== 'function') return;
+    const stats = new Map(); let depth = 0, frames = 0, renderSum = 0;
+    const note = (name, ms) => { let st = stats.get(name); if (!st) stats.set(name, st = { sum: 0, max: 0 }); st.sum += ms; if (ms > st.max) st.max = ms; };
+    const names = new Set();
+    for (const m of renderSkia.toString().matchAll(/(^|[^.\w$])([A-Za-z_$][\w$]*)\s*\(/g))
+      if (m[2] !== 'renderSkia' && typeof window[m[2]] === 'function' && !/^[A-Z]/.test(m[2])) names.add(m[2]);
+    for (const name of names) {
+      const fn = window[name];
+      window[name] = function () {
+        if (depth++) { try { return fn.apply(this, arguments); } finally { depth--; } }
+        const t = performance.now();
+        try { return fn.apply(this, arguments); } finally { depth--; note(name, performance.now() - t); }
+      };
+    }
+    const render = renderSkia;
+    window.renderSkia = function () {
+      const t = performance.now();
+      try { return render.apply(this, arguments); } finally { renderSum += performance.now() - t; frames++; }
+    };
+    _drawProf = {
+      report() {
+        if (!frames) return '';
+        const per = [...stats].map(([n, st]) => [n, st.sum / frames, st.max]).sort((x, y) => y[1] - x[1]);
+        const drawMean = _drawMsN ? _drawMsSum / _drawMsN : 0, renderMean = renderSum / frames;
+        const out = per.filter(e => e[1] >= 0.05).slice(0, 12).map(e => e[0] + ' ' + e[1].toFixed(1) + '/' + e[2].toFixed(0));
+        out.unshift('render ' + renderMean.toFixed(1), 'flush ' + Math.max(0, drawMean - renderMean).toFixed(1));
+        stats.clear(); frames = 0; renderSum = 0;
+        return out.join(', ');
+      },
+    };
+  });
+}
 (function startDiagRelay() {
   const relay = new URLSearchParams(location.search).get('diagrelay');
   if (!relay) return;
