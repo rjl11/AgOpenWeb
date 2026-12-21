@@ -16,6 +16,9 @@
 #   ./package.sh                  # x86-64 bundle
 #   ./package.sh --arch arm64     # 64-bit ARM bundle (Uno Q / Raspberry Pi / etc.)
 #   ./package.sh --arch arm64 --out /tmp   # choose output dir
+#   ./package.sh --arch arm --isoshim /path/to/libisoshim.so
+#                                 # 32-bit ARM (armhf, e.g. i.MX6). SharpIsoTerm ships no
+#                                 # linux-arm shim: pass a cross-built one (needs glibc >= 2.38)
 #
 # Requires: bash + the .NET 10 SDK. Runs anywhere dotnet can cross-publish (macOS,
 # Linux, Windows). Does NOT need to run on the target arch.
@@ -23,12 +26,14 @@
 set -euo pipefail
 
 ARCH="x64"
+ISOSHIM=""
 OUT_DIR="$(pwd)"
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --arch) ARCH="$2"; shift 2 ;;
     --out) OUT_DIR="$2"; shift 2 ;;
-    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+    --isoshim) ISOSHIM="$2"; shift 2 ;;
+    -h|--help) sed -n '2,23p' "$0"; exit 0 ;;
     *) echo "unknown arg: $1" >&2; exit 2 ;;
   esac
 done
@@ -36,7 +41,8 @@ done
 case "$ARCH" in
   x64|amd64)  RID="linux-x64" ;;
   arm64|aarch64) RID="linux-arm64" ;;
-  *) echo "error: unsupported --arch '$ARCH' (use x64 or arm64)" >&2; exit 2 ;;
+  arm|armhf) RID="linux-arm" ;;
+  *) echo "error: unsupported --arch '$ARCH' (use x64, arm64 or arm)" >&2; exit 2 ;;
 esac
 
 command -v dotnet >/dev/null || { echo "error: dotnet SDK not found" >&2; exit 1; }
@@ -56,6 +62,13 @@ dotnet publish "$CSPROJ" \
   -p:DesktopOnly=true \
   -p:PublishTrimmed=false -p:PublishSingleFile=false \
   -o "$STAGE/app"
+
+if [[ -n "$ISOSHIM" ]]; then
+  echo "==> Adding ISOBUS shim $ISOSHIM …"
+  cp "$ISOSHIM" "$STAGE/app/libisoshim.so"
+elif [[ "$RID" == "linux-arm" ]]; then
+  echo "warning: no --isoshim given: the linux-arm bundle has no libisoshim.so (ISOBUS disabled)" >&2
+fi
 
 echo "==> Staging install scripts + unit…"
 cp "$SCRIPT_DIR/install.sh" "$SCRIPT_DIR/uninstall.sh" \

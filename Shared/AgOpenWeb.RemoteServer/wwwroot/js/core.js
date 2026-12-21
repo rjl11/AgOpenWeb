@@ -538,7 +538,10 @@ function recreateSkSurface() {
   // lightens/washes out transparent colors. Build via the explicit GL path; fall back to the
   // color-managed helper if needed.
   if (!grCtx) {
-    const ctxHandle = CK.GetWebGLContext(ckcv);
+    // CanvasKit asks for WebGL 2 by default and does not fall back. GPUs that only do
+    // OpenGL ES 2.0 (e.g. the Vivante GC2000 in i.MX6 terminals, via Mesa etnaviv) offer
+    // WebGL 1 only, so retry with majorVersion 1 before giving up on the GPU.
+    const ctxHandle = CK.GetWebGLContext(ckcv) || CK.GetWebGLContext(ckcv, { majorVersion: 1 });
     if (ctxHandle) grCtx = CK.MakeWebGLContext(ctxHandle);
     if (grCtx) {
       maxTextureSide = readMaxTextureSide();

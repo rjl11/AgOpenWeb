@@ -371,6 +371,24 @@ function clientDiagReport() {
   return f.join('\t').slice(0, 1900); // the host keeps 2000 (ClientDiagnostics)
 }
 function sendClientDiag() { try { transport.send('diag.client|' + clientDiagReport()); } catch (e) { /* diagnostics only */ } }
+// Developer option ?diagrelay=<url>: every 10 s, send this browser's draw report (the same
+// key=value text as diag.client: WebGL renderer, fps, draw time, frame rate) as a GET to <url>
+// with the report in ?diag=. For measuring kiosk browsers on embedded targets that have no
+// devtools. Off unless the page is opened with the parameter; only http(s) URLs are used.
+(function startDiagRelay() {
+  const relay = new URLSearchParams(location.search).get('diagrelay');
+  if (!relay) return;
+  let url;
+  try { url = new URL(relay, location.href); } catch (e) { return; }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
+  setInterval(() => {
+    try {
+      const u = new URL(url.href);
+      u.searchParams.set('diag', clientDiagReport());
+      fetch(u.href, { mode: 'no-cors', cache: 'no-store' }).catch(() => {});
+    } catch (e) { /* diagnostics only */ }
+  }, 10000);
+})();
 
 // An observer (a browser without control) sees everything and changes nothing (#397): the
 // host drops its commands, so say why when a tap of its own was refused. The host's
