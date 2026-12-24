@@ -83,6 +83,7 @@ public class SteerAnglesStatusLineTests
         var script = new StringBuilder("""
             const el = () => ({ textContent: '—', hidden: true });
             const SB = { steerWrap: el(), steerSet: el(), steerAct: el() };
+            const setText = (e, v) => { if (e.textContent !== v) e.textContent = v; };
 
             """);
         script.AppendLine(SteerCode());

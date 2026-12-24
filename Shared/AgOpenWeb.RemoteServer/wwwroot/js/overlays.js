@@ -142,14 +142,14 @@ function updateLightbarText() {
   if (!shown) { lbEl.style.display = 'none'; lbAvgTick = null; lbAvgM = 0.15; return; }
   const xte = tick.crossTrackError || 0;
   const onLine = Math.abs(xte) < 0.05;
-  lbArrow.textContent = (onLine ? '●' : xte > 0 ? '◀' : '▶') + ' '; // arrow = steer direction
+  setText(lbArrow, (onLine ? '●' : xte > 0 ? '◀' : '▶') + ' '); // arrow = steer direction
   lbArrow.style.color = !onLine && xte > 0 ? LB_LEFT : LB_RIGHT;
-  lbText.textContent = fmtUnit(Math.abs(xte) * 100, 'cm', 0);
+  setText(lbText, fmtUnit(Math.abs(xte) * 100, 'cm', 0));
   if (cfg.steerBarEnabled) lbAvg.style.display = 'none';
   else {
     // Once per tick (AgOpenGPS: once per GPS fix), not per frame.
     if (tick !== lbAvgTick) { lbAvgTick = tick; lbAvgM = Math.min(lbAvgM * 0.98 + Math.abs(xte) * 0.02, 0.15); }
-    lbAvg.textContent = fmtUnit(lbAvgM * 100, 'cm', 1);
+    setText(lbAvg, fmtUnit(lbAvgM * 100, 'cm', 1));
     lbAvg.style.display = lbAvgM < 0.15 ? 'inline' : 'none';
   }
   lbEl.style.display = 'block';
@@ -160,8 +160,8 @@ function updateLightbarText() {
   const key = hudK + unitLabel('cm');
   if (key !== lbProbeKey) {
     lbProbeKey = key;
-    lbProbeCore.textContent = '▶ ' + fmtUnit(888, 'cm', 0);
-    lbProbeAvg.textContent = fmtUnit(14.9, 'cm', 1);
+    setText(lbProbeCore, '▶ ' + fmtUnit(888, 'cm', 0));
+    setText(lbProbeAvg, fmtUnit(14.9, 'cm', 1));
     lbProbeHalfW = zoomRect(lbProbeCore).width / 2 + 10 * hudK + zoomRect(lbProbeAvg).width;
   }
   const liveHalfW = zoomRect(lbCore).width / 2 + (lbAvg.style.display === 'none' ? 0 : 10 * hudK + zoomRect(lbAvg).width);
@@ -222,7 +222,7 @@ function updateHeadlandHud() {
   // instruction pill + toolbar. body.maptap is set by startMapTap for the duration of the flow.
   const creating = document.body.classList.contains('maptap');
   if (!on || creating || d == null || d < 0) { hlHud.style.display = 'none'; return; }
-  hlHud.textContent = isMetric() ? fmtUnit(d, 'm', 1) : fmtUnit(d, 'm', 0);
+  setText(hlHud, isMetric() ? fmtUnit(d, 'm', 1) : fmtUnit(d, 'm', 0));
   hlHud.classList.toggle('warn', !!(tick && tick.headlandWarn));
   hlHud.style.display = 'block';
 }
@@ -467,23 +467,23 @@ function renderFieldCard() {
   const speedKmh = (lastTick ? lastTick.speed : 0) * 3.6;
   const haPerHr = workRateHa(lastTick ? lastTick.speed : 0);
   for (const r of FC.card.querySelectorAll('.fc-bnd')) r.classList.toggle('fc-hide', !(total > 0));
-  FC.name.textContent = scene.fieldName + (s.jobName ? '  ·  ' + s.jobName : '');
-  FC.worked.textContent = fmtArea(worked);
-  FC.overlap.textContent = (worked > 0 ? (1 - actual / worked) * 100 : 0).toFixed(1) + '%';
-  FC.actual.textContent = fmtArea(actual);
-  FC.rate.textContent = fmtRate(haPerHr);
-  FC.tripArea.textContent = fmtArea(fd.tripAreaSqM);
-  FC.tripDist.textContent = fmtUnit(fd.tripDistanceM, 'm', 0);
+  setText(FC.name, scene.fieldName + (s.jobName ? '  ·  ' + s.jobName : ''));
+  setText(FC.worked, fmtArea(worked));
+  setText(FC.overlap, (worked > 0 ? (1 - actual / worked) * 100 : 0).toFixed(1) + '%');
+  setText(FC.actual, fmtArea(actual));
+  setText(FC.rate, fmtRate(haPerHr));
+  setText(FC.tripArea, fmtArea(fd.tripAreaSqM));
+  setText(FC.tripDist, fmtUnit(fd.tripDistanceM, 'm', 0));
   if (total > 0) {
     const left = Math.max(0, total - worked);
-    FC.total.textContent = fmtArea(total);
-    FC.remain.textContent = fmtArea(left) + '  (' + (left * 100 / total).toFixed(1) + '%)';
-    FC.actRemain.textContent = fmtArea(Math.max(0, total - actual));
+    setText(FC.total, fmtArea(total));
+    setText(FC.remain, fmtArea(left) + '  (' + (left * 100 / total).toFixed(1) + '%)');
+    setText(FC.actRemain, fmtArea(Math.max(0, total - actual)));
     // AgOpenGPS: no estimate below 2 km/h.
     if (speedKmh > 2 && haPerHr > 0) {
       const mins = Math.round(left / 10000 / haPerHr * 60);
-      FC.time.textContent = Math.floor(mins / 60) + ':' + String(mins % 60).padStart(2, '0');
-    } else FC.time.textContent = '∞';
+      setText(FC.time, Math.floor(mins / 60) + ':' + String(mins % 60).padStart(2, '0'));
+    } else setText(FC.time, '∞');
   }
 }
 
@@ -494,22 +494,22 @@ function renderStatusBar() {
   // GPS data lost: the host already reports No Fix; grey the dot so it reads as "nothing",
   // not as a live red "no fix" from a receiver that is still talking.
   SB.fixDot.style.background = s.gpsLost ? '#6b7280' : fixColor(s.fixQuality);
-  SB.fix.textContent = s.fixText || '—';
-  SB.age.textContent = tr('Age {age}', { age: Number.isFinite(s.age) ? s.age.toFixed(1) : '—' }); // NaN: the sentence has no age ($KSXT)
+  setText(SB.fix, s.fixText || '—');
+  setText(SB.age, tr('Age {age}', { age: Number.isFinite(s.age) ? s.age.toFixed(1) : '—' })); // NaN: the sentence has no age ($KSXT)
   // The rate the fixes arrive at, as AgOpenGPS shows it; red while the host judges them
   // faulty (gaps or bursts: a link fault, #922). Nothing with the simulator or no GPS.
   const fixes = (s.dataQuality || []).find(q => q.name === 'GPS positions');
   const hz = fixes && !s.simEnabled && !s.gpsLost && fixes.rateHz > 0 ? fixes.rateHz : 0;
   const hzText = hz ? (Math.abs(hz - Math.round(hz)) < 0.05 ? hz.toFixed(0) : hz.toFixed(1)) + ' Hz' : '';
-  if (SB.hz.textContent !== hzText) SB.hz.textContent = hzText;
+  setText(SB.hz, hzText);
   // Red while any sensor on the receiver's data calls it faulty.
   SB.hz.classList.toggle('bad', !!hz && s.dataQuality.some(q => q.faulty && q.name.startsWith('GPS ')));
-  SB.rot.textContent = rotatingLineText();
+  setText(SB.rot, rotatingLineText());
   renderFieldCard();
   // Speed from the live tick (m/s), formatted per the host's unit preference.
   const mps = lastTick ? lastTick.speed : 0;
-  SB.speed.textContent = toDisplayUnit(mps * 3.6, 'kmh').toFixed(1);
-  SB.unit.textContent = unitLabel('kmh');
+  setText(SB.speed, toDisplayUnit(mps * 3.6, 'kmh').toFixed(1));
+  setText(SB.unit, unitLabel('kmh'));
   // Modules: aggregate dot + per-module popup rows.
   // All configured modules present = steady green; anything short of that flashes
   // (amber: some missing, red: none), so trouble catches the eye from across the cab.
@@ -518,30 +518,30 @@ function renderStatusBar() {
   SB.modAgg.classList.toggle('flash', aggColor !== '#22c55e');
   const dot = (el, ok) => { el.style.background = ok ? '#22c55e' : '#6b7280'; };
   dot(SB.mGps, s.gpsOk); dot(SB.mImu, s.imuOk); dot(SB.mAs, s.autoSteerOk); dot(SB.mMa, s.machineOk);
-  SB.dGps.textContent = (s.fixText || '—') + (s.sats ? ' ' + tr('({n} sats)', { n: s.sats }) : '');
-  SB.dImu.textContent = s.imuIp || tr('Not detected');
-  SB.dAs.textContent = s.autoSteerIp || tr('Not detected');
-  SB.dMa.textContent = s.machineIp || tr('Not detected');
+  setText(SB.dGps, (s.fixText || '—') + (s.sats ? ' ' + tr('({n} sats)', { n: s.sats }) : ''));
+  setText(SB.dImu, s.imuIp || tr('Not detected'));
+  setText(SB.dAs, s.autoSteerIp || tr('Not detected'));
+  setText(SB.dMa, s.machineIp || tr('Not detected'));
   // Heading readout (right of speed) — Tick heading is radians (0 = N, CW).
   const hdgDeg = lastTick ? (lastTick.heading * 180 / Math.PI) : null;
-  SB.hdg.textContent = hdgDeg != null ? fmtHdg(hdgDeg) : '—';
+  setText(SB.hdg, hdgDeg != null ? fmtHdg(hdgDeg) : '—');
   renderSteerAngles(s, tick);
   // GPS-detail card — populated only while open (the fix dot toggles it).
   if (SB.gpsCard.style.display === 'block') {
-    SB.gcLat.textContent = s.lat != null ? s.lat.toFixed(7) : '—';
-    SB.gcLon.textContent = s.lon != null ? s.lon.toFixed(7) : '—';
-    SB.gcElev.textContent = s.altitude != null ? fmtUnit(s.altitude, 'm', 1) : '—'; // m / ft (#112)
-    SB.gcSats.textContent = s.sats != null ? s.sats : '—';
-    SB.gcHdop.textContent = Number.isFinite(s.hdop) ? s.hdop.toFixed(2) : '—';
-    SB.gcFix.textContent = s.fixText || '—';
-    SB.gcAge.textContent = Number.isFinite(s.age) ? s.age.toFixed(1) : '—';
+    setText(SB.gcLat, s.lat != null ? s.lat.toFixed(7) : '—');
+    setText(SB.gcLon, s.lon != null ? s.lon.toFixed(7) : '—');
+    setText(SB.gcElev, s.altitude != null ? fmtUnit(s.altitude, 'm', 1) : '—'); // m / ft (#112)
+    setText(SB.gcSats, s.sats != null ? s.sats : '—');
+    setText(SB.gcHdop, Number.isFinite(s.hdop) ? s.hdop.toFixed(2) : '—');
+    setText(SB.gcFix, s.fixText || '—');
+    setText(SB.gcAge, Number.isFinite(s.age) ? s.age.toFixed(1) : '—');
     // Incoming sentence (#157); flagged when Dual GPS is on but there's no dual heading.
-    SB.gcSentence.textContent = (s.gpsSentence ? '$' + s.gpsSentence : '—')
-      + (s.dualHeadingMissing ? ' ' + tr('(no dual heading)', {}) : '');
+    setText(SB.gcSentence, (s.gpsSentence ? '$' + s.gpsSentence : '—')
+      + (s.dualHeadingMissing ? ' ' + tr('(no dual heading)', {}) : ''));
     SB.gcSentence.style.color = s.dualHeadingMissing ? 'salmon' : '';
-    SB.gcHdg.textContent = hdgDeg != null ? (((hdgDeg % 360) + 360) % 360).toFixed(1) + '°' : '—';
-    SB.gcRoll.textContent = (tick && typeof tick.roll === 'number') ? tick.roll.toFixed(1) + '°' : '—';
-    SB.gcFps.textContent = fps.toFixed(0);
+    setText(SB.gcHdg, hdgDeg != null ? (((hdgDeg % 360) + 360) % 360).toFixed(1) + '°' : '—');
+    setText(SB.gcRoll, (tick && typeof tick.roll === 'number') ? tick.roll.toFixed(1) + '°' : '—');
+    setText(SB.gcFps, fps.toFixed(0));
   }
   // Dev diagnostics line (marker-gated). DOM text only — no canvas overlay — so reading FPS
   // doesn't perturb the frame loop (an overlay/dialog did, hence the status-line approach).
@@ -554,9 +554,9 @@ function renderStatusBar() {
     if (nowMs - _diagT0 >= 250) {
       _diagT0 = nowMs;
       transport.send('diag.ping|' + nowMs); // link probe; the PONG reply updates linkRttMs
-      SB.sbdFps.textContent = fps.toFixed(0);
-      SB.sbdLink.textContent = linkRttMs != null ? linkRttMs.toFixed(1) + ' ms' : '—';
-      SB.sbdCtrl.textContent = (s.gpsToPgnLatencyMs || 0).toFixed(1) + ' ms';
+      setText(SB.sbdFps, fps.toFixed(0));
+      setText(SB.sbdLink, linkRttMs != null ? linkRttMs.toFixed(1) + ' ms' : '—');
+      setText(SB.sbdCtrl, (s.gpsToPgnLatencyMs || 0).toFixed(1) + ' ms');
       // The host control loop's delivered rate against the rate it asks for. Below 90% of the
       // target the phases that count seconds run long: Windows' 15.6 ms timer runs 100 Hz at
       // ~65 Hz, so a 2 s section delay takes ~3 s there. A loop that is running but silent is
@@ -566,11 +566,11 @@ function renderStatusBar() {
       const loopHz = s.controlLoopHz || 0, loopTarget = s.controlLoopTargetHz || 0;
       const loopStalled = !!s.controlLoopStalled;
       const loopMeasured = loopHz > 0 && loopTarget > 0;
-      SB.sbdTick.textContent = loopStalled
+      setText(SB.sbdTick, loopStalled
         ? tr('not ticking')
         : loopMeasured
           ? loopHz.toFixed(1) + '/' + loopTarget.toFixed(0) + ' Hz'
-          : '—';
+          : '—');
       SB.sbdTick.title = loopStalled
         ? tr('the control loop is running but has not ticked for over 2 s')
         : s.controlLoopWorstMs > 0
@@ -591,8 +591,8 @@ function renderSteerAngles(s, t) {
   const heard = !!s.autoSteerOk;
   if (SB.steerWrap.hidden === heard) SB.steerWrap.hidden = !heard;
   if (!heard) return;
-  SB.steerSet.textContent = fmtSteer(s.steerFreeDrive ? s.setSteerAngle : t ? t.chartSetSteer : NaN);
-  SB.steerAct.textContent = fmtSteer(t ? t.chartActualSteer : s.actualSteerAngle);
+  setText(SB.steerSet, fmtSteer(s.steerFreeDrive ? s.setSteerAngle : t ? t.chartSetSteer : NaN));
+  setText(SB.steerAct, fmtSteer(t ? t.chartActualSteer : s.actualSteerAngle));
 }
 // A steer angle in degrees, one decimal; a value that rounds to 0 shows 0.0°, never -0.0°.
 function fmtSteer(deg) {
@@ -614,11 +614,11 @@ function renderSimBar() {
   if (!_steerDragging) {
     const deg = s.simSteerAngle || 0;
     SIM.steer.value = deg;
-    SIM.steerVal.textContent = deg.toFixed(1) + '°';
+    setText(SIM.steerVal, deg.toFixed(1) + '°');
   }
   // Speed readout: apply 10× then format per units (mirrors SimulatorSpeedDisplay).
   const eff = (s.simSpeedKph || 0) * (s.sim10x ? 10 : 1);
-  SIM.speedVal.textContent = fmtUnit(eff, 'kmh', 1);
+  setText(SIM.speedVal, fmtUnit(eff, 'kmh', 1));
   // GPS (teleport) only while sim disabled.
   SIM.gps.disabled = !!s.simEnabled;
   SIM.gps.style.opacity = s.simEnabled ? '0.4' : '1';
@@ -722,12 +722,11 @@ function renderBottomNav() {
   for (const el of bottomNav.querySelectorAll('.bn-abdep')) el.classList.toggle('hide', !hasTrack);
   renderRefNudge(hasTrack);
   const t = (tick && tick.tools) || {};
-  document.getElementById('bn-skipnum').textContent = t.skipRows || 0;
+  setText(document.getElementById('bn-skipnum'), t.skipRows || 0);
   // Nudge readout (#93): driver-relative offset, cm (metric) / in (imperial), L/R side.
   const nudgeM = (tick && tick.op && tick.op.nudgeOffset) || 0;
   const nudgeAmt = Math.round(Math.abs(nudgeM) * (isMetric() ? 100 : 39.3701));
-  document.getElementById('bn-nudgeval').textContent =
-    nudgeAmt === 0 ? '0' : nudgeAmt + (nudgeM < 0 ? ' L' : ' R');
+  setText(document.getElementById('bn-nudgeval'), nudgeAmt === 0 ? '0' : nudgeAmt + (nudgeM < 0 ? ' L' : ' R'));
   // AgOpenGPS skip-button icons: normal / alternative / ignore worked tracks (#111).
   bnIcon(document.getElementById('bn-skip-ic'), ['YouSkipOff.png', 'YouSkipOn.png', 'YouSkipWorkedTracks.png'][t.skipMode | 0] || 'YouSkipOff.png');
   // Icon shows the PAINTING state, not the raw flag: sectionInHeadland (=Tool.
@@ -760,7 +759,7 @@ function renderRightNav() {
   RN.root.style.display = 'flex';
   // Dim + hint when we don't hold control (buttons are no-ops then; the host also gates).
   RN.root.classList.toggle('locked', !iHoldControl);
-  if (RN.readonly) RN.readonly.textContent = iHoldControl ? '' : tr('observing');
+  if (RN.readonly) setText(RN.readonly, iHoldControl ? '' : tr('observing'));
   // State carried by the icon image (On/Off/Gray PNGs).
   rnIcon(RN.contourI, op.contour ? 'ContourOn.png' : 'ContourOff.png');
   // Contour lock shows only in contour mode, and U-turn hides then (AgOpenGPS) (#110).
@@ -835,9 +834,9 @@ function renderUTurnIndicator() {
   UTI.root.hidden = !show;
   if (!show) return;
   UTI.root.classList.toggle('none', !planned);
-  UTI.dist.textContent = planned ? fmtUnit(op.distToTrigger, 'm', 0) : '—';
+  setText(UTI.dist, planned ? fmtUnit(op.distToTrigger, 'm', 0) : '—');
   UTI.arrow.classList.toggle('left', !!op.turnLeft);
   // The turn style is the method's before the planner; a planner turn has none, whatever a profile still holds.
   const style = document.body.classList.contains('fs-no-oldturn') ? 0 : (config && config.uturn && config.uturn.style) || 0;
-  UTI.typePath.setAttribute('d', UTURN_GLYPH[style] || UTURN_GLYPH[0]);
+  setAttr(UTI.typePath, 'd', UTURN_GLYPH[style] || UTURN_GLYPH[0]);
 }

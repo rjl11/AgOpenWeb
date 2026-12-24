@@ -9,14 +9,14 @@ const rollBar = document.getElementById('roll-bar');
 const rollDeg = document.getElementById('roll-deg');
 function renderRoll() {
   const r = (tick && typeof tick.roll === 'number') ? tick.roll : 0;
-  if (rollBar) rollBar.setAttribute('transform', 'rotate(' + r.toFixed(2) + ' 100 40)');
-  if (rollDeg) rollDeg.textContent = r.toFixed(1);
+  if (rollBar) setAttr(rollBar, 'transform', 'rotate(' + r.toFixed(2) + ' 100 40)');
+  if (rollDeg) setText(rollDeg, r.toFixed(1));
 }
 const cpMode = document.getElementById('cp-mode');
 function camModeLabel() { return cameraMode === 1 ? 'H' : cameraMode === 0 ? 'N' : cameraMode === 3 ? 'M' : 'C'; }
 function renderCampad() {
   if (!cpMode) return;
-  cpMode.textContent = camModeLabel();          // H / N / M / C
+  setText(cpMode, camModeLabel());          // H / N / M / C
   cpMode.classList.toggle('free', cameraMode === 2);
 }
 // Camera pad drives the client-owned camera (pitch / zoom / follow) — no host commands.
@@ -242,14 +242,14 @@ function renderRollCorr() {
   if (!panel.classList.contains('open')) return;
   const rv = (tick && typeof tick.roll === 'number') ? tick.roll : 0;
   const bar = document.getElementById('rc-roll-bar');
-  if (bar) bar.setAttribute('transform', 'rotate(' + rv.toFixed(2) + ' 100 40)');
+  if (bar) setAttr(bar, 'transform', 'rotate(' + rv.toFixed(2) + ' 100 40)');
   const deg = document.getElementById('rc-roll-deg');
-  if (deg) deg.textContent = rv.toFixed(1);
+  if (deg) setText(deg, rv.toFixed(1));
   const roll = (config && config.roll) || {};
   const off = document.getElementById('rc-offset');
-  if (off) off.textContent = (typeof roll.rollZero === 'number' ? roll.rollZero : 0).toFixed(2) + '°';
+  if (off) setText(off, (typeof roll.rollZero === 'number' ? roll.rollZero : 0).toFixed(2) + '°');
   const inv = document.getElementById('rc-invert');
-  if (inv) { const on = !!roll.isRollInvert; inv.classList.toggle('on', on); inv.textContent = on ? tr('On') : tr('Off'); }
+  if (inv) { const on = !!roll.isRollInvert; inv.classList.toggle('on', on); setText(inv, on ? tr('On') : tr('Off')); }
 }
 
 // Offset Fix: reflect the live drift offset into the manual inputs (unless the user is

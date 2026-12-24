@@ -152,6 +152,11 @@ const UNIT_DEFS = {
 };
 // The status frame is the single source of truth for the unit system; before the
 // first frame arrives we assume metric (matches the host default).
+// For code that runs every frame: write only what changed. Setting textContent or an SVG attribute
+// to the value it already has still makes WebKit lay out and repaint, which on a small embedded
+// board cost more than drawing the map (a cab terminal: 17 fps with it, the full 30 without).
+function setText(el, v) { v = v == null ? '' : String(v); if (el.textContent !== v) el.textContent = v; }
+function setAttr(el, k, v) { v = String(v); if (el.getAttribute(k) !== v) el.setAttribute(k, v); }
 function isMetric() { return !statusBar || statusBar.isMetric !== false; }
 function unitLabel(u) { const d = UNIT_DEFS[u]; return d ? (isMetric() ? d.metric : d.imp) : (u || ''); }
 function toDisplayUnit(v, u) { const d = UNIT_DEFS[u]; return (!d || isMetric()) ? v : d.toImp(v); }
