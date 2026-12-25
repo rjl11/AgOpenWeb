@@ -146,7 +146,7 @@ function skFrame(ts) {
 // Start the connection and CanvasKit only now, with every script loaded: their callbacks reach into all of them.
 transport.start();
 if (typeof CanvasKitInit === 'function') {
-  CanvasKitInit({ locateFile: f => '/vendor/' + f }).then(ck => {
+  (window.canvasKitStart || CanvasKitInit({ locateFile: f => '/vendor/' + f })).then(ck => {
     CK = ck;
     buildSkPaints();
     recreateSkSurface();
