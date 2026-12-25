@@ -808,7 +808,10 @@ function lightbarSk(canvas) {
   const tram = tramLightsEl.classList.contains('show') ? LB_TRAM_W * hudK : 0;
   const inner0 = (k) => Math.max(40 * k, lbHalfW + tram + 10 * k);
   let k = hudK;
-  while (k > 0.5 && inner0(k) + SIDE * (W + GAP) * k > 0.47 * vw) k -= 0.05;
+  // The right nav, and on a short screen the roll gauge, can stand as high as the bar: narrower then, clear of them.
+  let reach = 0.47 * vw;
+  for (const b of besideHud) if (b.top < lbCy + (H / 2 + 2) * k) reach = Math.min(reach, b.left - mapL - vw / 2 - 4);
+  while (k > 0.5 && inner0(k) + SIDE * (W + GAP) * k > reach) k -= 0.05;
   const inner = inner0(k), w = W * k, h = H * k, g = GAP * k, top = lbCy - h / 2;
   // The 14 cells are drawn as five paths (shadows, dark cells, lit cells, upper and lower facets), not four
   // paths each: 56 paths made and filled in every frame cost a slow tablet a millisecond and more.

@@ -65,41 +65,49 @@ function zoomRect(el) {
   if (k === 1) return r;
   return { left: r.left * k, right: r.right * k, top: r.top * k, bottom: r.bottom * k, width: r.width * k, height: r.height * k };
 }
-// The right nav grows down from the top, the bottom bar up from the bottom, and the gauge
+// The right nav grows down from the top, the bottom bars up from the bottom, and the gauge
 // + camera pad and the clock sit in the bottom-right corner between them. When they meet
 // (a big UI size, a short screen, many buttons) the corner moves rather than being
-// covered: the gauge + pad beside the nav, and the clock and gauge + pad above the bar.
+// covered: the clock and the gauge + pad above the bars, and beside the nav where they
+// would lie on it. Each bar counts for its own width: a narrow one in the middle (the SIM
+// button) lifts nothing in the corner.
+let besideHud = []; // what stands right of the top-centre HUD, { left, top } in screen pixels, for the light bar (lightbarSk)
 function placeCorner() {
   const rn = document.getElementById('rightnav'), lr = document.getElementById('lowerright');
-  const clock = document.getElementById('clock'), bar = document.getElementById('bottomstack');
-  if (!rn || !lr || !clock || !bar) return;
-  lr.style.right = ''; lr.style.bottom = ''; clock.style.bottom = '';
-  const b = zoomRect(bar);
-  // Screen pixels from the bottom edge to y, in the zoomed pixels bottom is set in.
-  const above = (y, gap) => `${(innerHeight - y) / uiZoom + gap}px`;
-  const meets = q => b.height > 0 && q.left < b.right && q.right > b.left && q.bottom > b.top;
-  if (meets(zoomRect(clock))) clock.style.bottom = above(b.top, 8);
-  // Lift the gauge + pad clear of the bar and the clock; lifting can carry it into the
-  // nav, and moving it beside the nav can bring it over the bar, so lift again after.
-  const lift = () => {
-    lr.style.bottom = '';
-    const r = zoomRect(lr), c = zoomRect(clock);
+  const clock = document.getElementById('clock'), stack = document.getElementById('bottomstack');
+  if (!rn || !lr || !clock || !stack) return;
+  lr.style.right = ''; clock.style.right = '';
+  const bars = [...stack.children].map(zoomRect).filter(b => b.height > 0), nav = zoomRect(rn);
+  // Up until it is clear of the bars (and the clock) it shares some width with.
+  const lift = (el, over, gap) => {
+    el.style.bottom = '';
+    const r = zoomRect(el);
     let top = Infinity;
-    if (meets(r)) top = b.top;
-    if (r.left < c.right && r.right > c.left && r.bottom > c.top) top = Math.min(top, c.top);
-    if (top < Infinity) lr.style.bottom = above(top, 10);
+    for (const o of over) if (r.left < o.right && r.right > o.left && r.bottom > o.top) top = Math.min(top, o.top);
+    // Screen pixels from the bottom edge, in the zoomed pixels bottom is set in.
+    if (top < Infinity) el.style.bottom = `${(innerHeight - top) / uiZoom + gap}px`;
   };
-  lift();
-  const nav = zoomRect(rn), r = zoomRect(lr);
-  if (nav.height > 0 && nav.bottom > r.top && nav.left < r.right) {
-    lr.style.right = `calc(14px + var(--sar) + ${nav.width / uiZoom}px)`;
-    lift();
-  }
+  // Lifting can carry it into the nav, and moving it beside the nav can bring it over a
+  // bar, so lift again after.
+  const place = (el, over, gap) => {
+    lift(el, over, gap);
+    const r = zoomRect(el);
+    if (nav.height > 0 && nav.bottom > r.top && nav.left < r.right) {
+      el.style.right = `calc(14px + var(--sar) + ${nav.width / uiZoom}px)`;
+      lift(el, over, gap);
+    }
+  };
+  place(clock, bars, 8);
+  place(lr, [...bars, zoomRect(clock)], 10);
+  const g = zoomRect(document.getElementById('rollgauge'));
+  // The gauge's drawing leaves a margin all round (viewBox 200 x 80, the arcs from 40,12 to 160,68).
+  besideHud = [nav, { left: g.left + 0.19 * g.width, top: g.top + 0.13 * g.height, height: g.height }].filter(b => b.height > 0);
 }
 if (window.ResizeObserver) {
   const ro = new ResizeObserver(placeCorner);
   ro.observe(document.getElementById('rightnav'));
   ro.observe(document.getElementById('bottomstack'));
+  for (const bar of document.getElementById('bottomstack').children) ro.observe(bar);
 }
 addEventListener('resize', placeCorner);
 addEventListener('maparea', placeCorner);

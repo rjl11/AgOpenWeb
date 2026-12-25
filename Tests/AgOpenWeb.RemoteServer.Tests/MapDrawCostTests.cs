@@ -364,7 +364,7 @@ public class MapDrawCostTests
             const tick = { guidanceActive: true, crossTrackError: 0.16 };
             const config = { autosteer: { guidanceBarOn: true, lightbarEnabled: true, steerBarEnabled: false, cmPerPixel: 5 } };
             const tramLightsEl = { classList: { contains: () => false } };
-            const LB_TRAM_W = 0, hudK = 1, lbHalfW = 40, vw = 1200, lbCy = 30;
+            const LB_TRAM_W = 0, hudK = 1, lbHalfW = 40, vw = 1200, lbCy = 30, mapL = 0, besideHud = [];
             function steerBarSk() {}
             function ckColor(c) { return c; }
             let made = 0, alive = 0;
