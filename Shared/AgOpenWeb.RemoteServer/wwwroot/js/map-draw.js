@@ -758,7 +758,13 @@ function drawGroundTextureSk(canvas) {
   const half = Math.max(Math.max(vw, vh) / pxPerM, 300); // cover the view; see far under tilt
   canvas.save();
   canvas.concat(perspM);
-  canvas.drawRect(CK.LTRBRect(-half, -half, half, half), SKP.ground); // camera-relative
+  // Camera-relative. Tilted, the square reaches behind the camera: only what shows of it is drawn (groundCut).
+  const cut = groundCut(camE - half, camN - half, camE + half, camN + half);
+  if (cut === undefined) canvas.drawRect(CK.LTRBRect(-half, -half, half, half), SKP.ground);
+  else if (cut) {
+    const path = cutPath(cut, (e, n) => [e - camE, n - camN]);
+    if (path) { try { canvas.drawPath(path, SKP.ground); } finally { path.delete(); } }
+  }
   canvas.restore();
 }
 let skImagery = null, skImageryVer = null, skImageryMult = -1;
@@ -791,9 +797,9 @@ function drawImagerySk(canvas) {
   drawImageWorldSk(canvas, skImagery, r.minE, r.minN, r.maxE, r.maxN, CK.FilterMode.Linear);
 }
 // Draw a north-up image over a world rect under the perspective matrix. The image
-// (top row = high northing) is placed via a px→world affine, then perspM warps it
-// — Skia does perspective-correct sampling AND near-plane clipping on the GPU, so
-// it stays correct even when part of the rect falls behind the tilted camera.
+// (top row = high northing) is placed via a px→world affine, then perspM warps it.
+// Skia samples it perspective-correct. What of the rect falls behind the tilted camera is
+// cut off here first (imageCutPath).
 function drawImageWorldSk(canvas, img, minE, minN, maxE, maxN, filter, mipMode) {
   const w = img.width(), h = img.height();
   // Map image px → CAMERA-RELATIVE world (minE-camE …): the world−camera offset is done
@@ -810,6 +816,54 @@ function drawImageWorldSk(canvas, img, minE, minN, maxE, maxN, filter, mipMode) 
   canvas.save();
   canvas.concat(perspM);
   canvas.concat(imgToWorld);
-  canvas.drawImageOptions(img, 0, 0, filter, mip, null);
+  const cut = imageCutPath(minE, minN, maxE, maxN, w, h);
+  if (cut === undefined) canvas.drawImageOptions(img, 0, 0, filter, mip, null);
+  else if (cut) {
+    const p = SKP.imgCut || (SKP.imgCut = new CK.Paint());
+    p.setAntiAlias(false);
+    const sh = img.makeShaderOptions(CK.TileMode.Clamp, CK.TileMode.Clamp, filter, mip);
+    try { p.setShader(sh); canvas.drawPath(cut, p); }
+    finally { p.setShader(null); sh.delete(); cut.delete(); }
+  }
   canvas.restore();
+}
+// ---- What is behind the tilted camera is cut off before it is drawn ----
+// Skia leaves a rect that goes behind the camera to the GPU, with corners almost infinitely far off the screen
+// where it meets the camera's plane. A small GPU (Vivante GC2000, i.MX6) then samples the image on it in the wrong
+// places: tilted from about 25 degrees on, the painted area was gone but for its edge, imagery was smeared and the
+// ground texture smeared and jumped as the tractor moved. So the rect is cut on the ground, at the near plane and
+// CUT_PX past the sides of the screen: no corner is far off it.
+const CUT_NEAR = 1, CUT_PX = 2; // depth as clipNear; CSS px
+// The part of a world rect that can show: its corners [e, n]; undefined when all of the rect is in front of the
+// camera (draw it whole), null when none of it shows.
+function groundCut(minE, minN, maxE, maxN) {
+  let poly = [[minE, minN], [maxE, minN], [maxE, maxN], [minE, maxN]];
+  if (poly.every(([e, n]) => pw(e, n) >= CUT_NEAR)) return undefined;
+  const M = perspM;
+  // The near plane first: the sides are only the screen's in front of the camera.
+  const sides = [[M[12], M[13], M[15] - CUT_NEAR - M[12] * camE - M[13] * camN], ...screenSidesOnGround(CUT_PX)];
+  for (const [a, b, c] of sides) {
+    const kept = [];
+    for (let i = 0; i < poly.length; i++) {
+      const p = poly[i], q = poly[(i + 1) % poly.length];
+      const dp = a * p[0] + b * p[1] + c, dq = a * q[0] + b * q[1] + c;
+      if (dp >= 0) kept.push(p);
+      if ((dp >= 0) !== (dq >= 0)) { const t = dp / (dp - dq); kept.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]); }
+    }
+    poly = kept;
+    if (poly.length < 3) return null;
+  }
+  return poly;
+}
+// Its path, each corner put where `to` says; the caller deletes it.
+function cutPath(poly, to) {
+  const cmds = [];
+  for (const [e, n] of poly) cmds.push(cmds.length ? CK.LINE_VERB : CK.MOVE_VERB, ...to(e, n));
+  cmds.push(CK.CLOSE_VERB);
+  return CK.Path.MakeFromCmds(cmds) || null;
+}
+// The same for a north-up image of w x h px over the rect: a path in image px, undefined or null as groundCut.
+function imageCutPath(minE, minN, maxE, maxN, w, h) {
+  const poly = groundCut(minE, minN, maxE, maxN), kx = w / (maxE - minE), ky = h / (maxN - minN);
+  return poly ? cutPath(poly, (e, n) => [(e - minE) * kx, (maxN - n) * ky]) : poly;
 }

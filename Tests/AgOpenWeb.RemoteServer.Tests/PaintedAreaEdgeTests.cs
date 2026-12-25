@@ -103,6 +103,14 @@ public class PaintedAreaEdgeTests
             "sharp=true coverage=decal,decal,linear,none uniforms=0.1250 children=cov rect=0,0,300,200 bilinear=0 saves=1 alive=0 paint=none"));
     }
 
+    [TestCase("cut = shader('cut');", "sharp=true ", " rect=cut ", TestName = "Partly_behind_the_camera_only_the_part_in_front_is_drawn")]
+    [TestCase("cut = null;", "sharp=false ", " rect= ", TestName = "Wholly_out_of_view_nothing_is_drawn")]
+    public void Tilted_the_painted_area_is_drawn_as_far_as_it_shows(string set, string sharp, string rect)
+    {
+        // The path is deleted with the shaders, and the bilinear image is not drawn over it.
+        Assert.That(Run(set + " draw(); report();"), Does.StartWith(sharp).And.Contain(rect).And.Contain(" bilinear=0 saves=1 alive=0 paint=none"));
+    }
+
     [TestCase(2, "0.3333", TestName = "The_cut_is_no_softer_than_a_whole_cell_allows_zoomed_out")]
     [TestCase(1000, "0.0050", TestName = "The_cut_is_never_harder_than_its_floor_zoomed_in")]
     public void The_cut_follows_the_zoom(double pxPerM, string softness)
@@ -200,6 +208,8 @@ public class PaintedAreaEdgeTests
             function drawnByCpu() { return cpu; }
             function drawImageWorldSk() { log.bilinear++; }
             function clipOutsideCoverageEdges() {}
+            let cut; // what imageCutPath gives: undefined, all in front of the camera
+            function imageCutPath() { return cut; }
             let lastPaint = null;
             const CK = {
               TileMode: { Decal: 'decal' }, FilterMode: { Linear: 'linear' }, MipmapMode: { None: 'none' },
@@ -228,6 +238,7 @@ public class PaintedAreaEdgeTests
                 if (failDraw) throw new Error('draw');
                 log.sharp = p.shader && p.shader.name === 'sharp' ? 'true' : 'false';
               },
+              drawPath(path, p) { log.rect = path.name; log.sharp = p.shader && p.shader.name === 'sharp' ? 'true' : 'false'; },
             };
             const out = v => process.stdout.write(String(v));
             const draw = () => drawCoverageSk(canvas);

@@ -521,7 +521,7 @@ function drawCoverageSharpSk(canvas, minE, minN, maxE, maxN) {
   // draw would end the frame with renderSkia's own save still on the canvas, and skFrame draws the
   // next frame on the same canvas; a shader not deleted stays in CanvasKit's memory.
   const saves = canvas.getSaveCount();
-  let covSh = null, sh = null;
+  let covSh = null, sh = null, cut = null;
   try {
     covSh = img.makeShaderOptions(CK.TileMode.Decal, CK.TileMode.Decal, CK.FilterMode.Linear, CK.MipmapMode.None);
     sh = covSh && covSharpFx.makeShaderWithChildren([covEdgeSoftness()], [covSh]);
@@ -531,7 +531,9 @@ function drawCoverageSharpSk(canvas, minE, minN, maxE, maxN) {
     canvas.concat(perspM);
     // Image px to camera-relative world, as drawImageWorldSk.
     canvas.concat([(maxE - minE) / w, 0, minE - camE, 0, -(maxN - minN) / h, maxN - camN, 0, 0, 1]);
-    canvas.drawRect(CK.LTRBRect(0, 0, w, h), covSharpPaint);
+    cut = imageCutPath(minE, minN, maxE, maxN, w, h);
+    if (cut === undefined) canvas.drawRect(CK.LTRBRect(0, 0, w, h), covSharpPaint);
+    else if (cut) canvas.drawPath(cut, covSharpPaint);
     return true;
   } catch (e) {
     if (!covSharpFailed) {
@@ -544,6 +546,7 @@ function drawCoverageSharpSk(canvas, minE, minN, maxE, maxN) {
     covSharpPaint.setShader(null);
     if (sh) sh.delete();
     if (covSh) covSh.delete();
+    if (cut) cut.delete();
   }
 }
 
