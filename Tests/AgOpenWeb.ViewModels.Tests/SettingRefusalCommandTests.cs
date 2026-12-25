@@ -82,7 +82,7 @@ public class SettingRefusalCommandTests
         Assert.That(ConfigSet("machine.pin", "3,999"), Does.StartWith("Pin function must be one of"));
         Assert.That(_store.Machine.GetPinAssignment(3), Is.EqualTo(PinFunction.Section4));
         Assert.That(ConfigSet("tool.sectionColor", "0,1000000"), Does.StartWith("Section colour must be"));
-        Assert.That(ConfigSet("display.uiScale", "120"), Does.StartWith("Screen scale must be one of 100, 115, 130, 150"));
+        Assert.That(ConfigSet("display.uiScale", "120"), Does.StartWith("Screen scale must be one of 70, 80, 90, 100, 115, 130, 150"));
     }
 
     [TestCase("Wheelbase", "NaN")]

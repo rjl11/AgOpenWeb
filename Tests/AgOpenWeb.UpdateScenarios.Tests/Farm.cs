@@ -115,7 +115,7 @@ public sealed class Farm
         {
             S("units", "AppSettings.IsMetric", "metric", "True"),
             S("display.gridVisible", "AppSettings.GridVisible", "0", "False"),
-            S("display.uiScale", "AppSettings.UiScale", "130"),   // one of the steps 100, 115, 130, 150
+            S("display.uiScale", "AppSettings.UiScale", "130"),   // one of the steps 70, 80, 90, 100, 115, 130, 150
             S("display.extraGuidelines", "AppSettings.ExtraGuidelines", "1", "True"),
             S("display.extraGuidelinesCount", "AppSettings.ExtraGuidelinesCount", "6"),
             S("display.autoDayNight", "AppSettings.AutoDayNight", "0", "False"),

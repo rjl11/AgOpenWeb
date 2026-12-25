@@ -17,6 +17,8 @@ public class DisplayConfigTests
         Assert.That(new DisplayConfig().UiScale, Is.EqualTo(100));
     }
 
+    [TestCase(70)]
+    [TestCase(90)]
     [TestCase(100)]
     [TestCase(115)]
     [TestCase(150)]
@@ -27,6 +29,7 @@ public class DisplayConfigTests
     }
 
     [TestCase(0)]     // a missing or broken saved value
+    [TestCase(60)]
     [TestCase(120)]
     [TestCase(125)]
     [TestCase(400)]

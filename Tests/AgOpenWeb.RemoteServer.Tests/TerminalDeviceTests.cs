@@ -1,0 +1,129 @@
+// AgOpenWeb
+// Copyright (C) 2024-2026 AgOpenWeb Contributors
+// SPDX-License-Identifier: Apache-2.0
+
+using System.Text;
+using AgOpenWeb.RemoteServer;
+using NUnit.Framework;
+
+namespace AgOpenWeb.RemoteServer.Tests;
+
+/// <summary>
+/// Brightness and volume of a cab terminal (<see cref="TerminalDevice"/>) on a stand-in of /sys/class: one brightness
+/// for day and one for night, never a dark screen, kept over a restart, and only for the terminal's own screen.
+/// </summary>
+[TestFixture]
+public class TerminalDeviceTests
+{
+    private string _dir = "", _file = "";
+    private readonly List<string> _ran = new();
+
+    [SetUp]
+    public void SetUp()
+    {
+        _dir = Path.Combine(Path.GetTempPath(), "aow-terminal-" + Guid.NewGuid().ToString("N"));
+        _file = Path.Combine(_dir, "terminal.json");
+        _ran.Clear();
+        foreach (var d in new[] { "backlight/backlight", "leds/white_kbd_backlight", "leds/red_status" })
+        {
+            Directory.CreateDirectory(Path.Combine(_dir, d));
+            File.WriteAllText(Path.Combine(_dir, d, "max_brightness"), "255\n");
+            File.WriteAllText(Path.Combine(_dir, d, "brightness"), "77\n");
+        }
+    }
+
+    [TearDown]
+    public void TearDown() => Directory.Delete(_dir, true);
+
+    private TerminalDevice Make(string? mixer = "Card:Headphone:63") =>
+        new(_file, mixer, _dir, (program, args) => _ran.Add(program + " " + string.Join(' ', args)));
+
+    private int Raw(string dir) => int.Parse(File.ReadAllText(Path.Combine(_dir, dir, "brightness")));
+
+    [Test]
+    public void Day_and_night_have_their_own_brightness_kept_over_a_restart()
+    {
+        var t = Make();
+        t.Set(true, 80, null, true);
+        t.Set(false, 30, null, true);
+        Assert.That(t.Set(true, null, null, false).Brightness, Is.EqualTo(80));
+        var again = Make();
+        Assert.Multiple(() =>
+        {
+            Assert.That(again.Now.Brightness, Is.EqualTo(80), "it was day");
+            Assert.That(again.Set(false, null, null, false).Brightness, Is.EqualTo(30));
+        });
+    }
+
+    [TestCase(100, 255)]
+    [TestCase(50, 64)]
+    [TestCase(5, 4)]
+    [TestCase(0, 4)]
+    [TestCase(-20, 4)]
+    [TestCase(900, 255)]
+    public void The_screen_never_goes_dark(int percent, int raw)
+    {
+        Make().Set(true, percent, null, false);
+        Assert.That(Raw("backlight/backlight"), Is.EqualTo(raw));
+    }
+
+    [Test]
+    public void The_buttons_are_lit_at_night_only_and_other_lights_left_alone()
+    {
+        var t = Make();
+        t.Set(true, 100, null, false);
+        Assert.That(Raw("leds/white_kbd_backlight"), Is.Zero);
+        t.Set(false, 50, null, false);
+        Assert.That((Raw("leds/white_kbd_backlight"), Raw("leds/red_status")), Is.EqualTo((64, 77)));
+    }
+
+    [Test]
+    public void The_volume_goes_to_the_mixer_when_it_changes()
+    {
+        var t = Make();
+        t.Set(null, null, 50, false);
+        t.Set(null, null, 50, true);
+        t.Set(null, null, 1, false);
+        t.Set(null, null, 0, false);
+        t.Set(null, null, 400, false);
+        Assert.That(_ran, Is.EqualTo(new[] { 32, 1, 0, 63 }.Select(v => $"amixer -q -c Card set Headphone {v}")));
+    }
+
+    [Test]
+    public void The_start_sets_what_was_kept()
+    {
+        Make().Set(false, 50, 30, true);
+        File.WriteAllText(Path.Combine(_dir, "backlight/backlight/brightness"), "255");
+        _ran.Clear();
+        Make().Restore();
+        Assert.That((Raw("backlight/backlight"), _ran.Single()), Is.EqualTo((64, "amixer -q -c Card set Headphone 19")));
+    }
+
+    [Test]
+    public void A_broken_file_is_the_default()
+    {
+        File.WriteAllText(_file, "{ no");
+        Assert.That(Make().Now, Is.EqualTo(new TerminalDevice.State(100, 20)));
+    }
+
+    [Test]
+    public void Without_a_backlight_and_a_mixer_there_is_nothing_to_set()
+    {
+        Directory.Delete(Path.Combine(_dir, "backlight"), true);
+        Assert.Multiple(() =>
+        {
+            Assert.That(Make(null).Present, Is.False);
+            Assert.That(Make("Card").Present, Is.False);
+            Assert.That(Make().Now, Is.EqualTo(new TerminalDevice.State(null, 20)));
+        });
+    }
+
+    [TestCase(true, 200, "{\"brightness\":60,\"volume\":20}")]
+    [TestCase(false, 403, "this screen only")]
+    public void Only_the_terminals_own_screen_may_change_it(bool local, int status, string body)
+    {
+        var t = Make();
+        var r = RemoteServerHost.ChangeTerminal(new(new Dictionary<string, string> { ["brightness"] = "60" }, [], local), t);
+        Assert.That((r.Status, Encoding.UTF8.GetString(r.Body), t.Now.Brightness), Is.EqualTo((status, body, local ? 60 : 100)));
+    }
+}

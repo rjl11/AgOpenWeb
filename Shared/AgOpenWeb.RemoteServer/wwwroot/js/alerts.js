@@ -126,8 +126,17 @@ const Sounds = (() => {
   const AC = window.AudioContext || window.webkitAudioContext;
   const buffers = new Map();  // name -> AudioBuffer
   let actx = null;
+  // On a cab terminal (?hwkeys) the context sleeps between sounds: awake it mixes silence all the time, which took a
+  // third of a processor core there. Not elsewhere: a tablet may refuse to wake it without a tap.
+  const SLEEPS = new URLSearchParams(location.search).has('hwkeys');
+  let playing = 0, idle = 0;
+  function sleepSoon() {
+    if (!SLEEPS) return;
+    clearTimeout(idle);
+    idle = setTimeout(() => { if (!playing && actx && actx.state === 'running') actx.suspend().catch(() => {}); }, 1000);
+  }
   function ensureCtx() {
-    if (!actx && AC) { try { actx = new AC(); } catch (_) { actx = null; } }
+    if (!actx && AC) { try { actx = new AC(); actx.onstatechange = sleepSoon; sleepSoon(); } catch (_) { actx = null; } }
     return actx;
   }
   function decodeInto(name) {
@@ -188,6 +197,8 @@ const Sounds = (() => {
           const src = actx.createBufferSource();
           src.buffer = buf;
           src.connect(actx.destination);
+          playing++;
+          src.onended = () => { playing--; sleepSoon(); };
           src.start();
           return;
         } catch (_) { /* fall through to the element path */ }

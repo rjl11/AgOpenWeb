@@ -31,7 +31,7 @@ function applyMapTheme() {
 let uiZoom = 1;
 let rectScale = 1;
 function applyUiScale(pct) {
-  const z = pct >= 100 && pct <= 200 ? pct / 100 : 1;
+  const z = pct >= 50 && pct <= 200 ? pct / 100 : 1;
   if (z === uiZoom) return;
   uiZoom = z;
   document.documentElement.style.setProperty('--ui-zoom', String(z));
@@ -184,8 +184,11 @@ if (window.ResizeObserver) {
 addEventListener('resize', placeHud);
 addEventListener('maparea', placeHud);
 placeHud();
+let themeKnown = false; // the host has said day or night
 function applyTheme(isDay) {
-  mapIsDay = !!isDay;
+  const change = !themeKnown || mapIsDay !== !!isDay;
+  mapIsDay = !!isDay; themeKnown = true;
+  if (change) dispatchEvent(new Event('daynight')); // the terminal's brightness follows (settings-panels.js)
   document.documentElement.setAttribute('data-theme', mapIsDay ? 'day' : 'night');
   applyMapTheme();
 }

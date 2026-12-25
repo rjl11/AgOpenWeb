@@ -140,7 +140,7 @@ public class ImageBehindCameraTests
         return Node(script);
     }
 
-    private static string Node(string script)
+    internal static string Node(string script)
     {
         var path = Path.Combine(Path.GetTempPath(), "aow-image-cut-" + Guid.NewGuid().ToString("N") + ".js");
         File.WriteAllText(path, script);
@@ -160,7 +160,7 @@ public class ImageBehindCameraTests
         finally { File.Delete(path); }
     }
 
-    private static string WwwRoot()
+    internal static string WwwRoot()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir != null && !File.Exists(Path.Combine(dir.FullName, "AgOpenWeb.sln"))) dir = dir.Parent;

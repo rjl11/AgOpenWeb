@@ -518,9 +518,32 @@ public sealed class RemoteServerHost
                 (AgOpenWeb.Services.BugReport.BugReportAttachments.Refusal.None,
                  AgOpenWeb.Services.BugReport.BugReportAttachments.Remove(path, name)))));
 
+        // Brightness and volume of a cab terminal (TerminalDevice), for the page on its own screen only.
+        var terminal = new TerminalDevice(Path.Combine(AgOpenWeb.Services.AppDataRoot.Documents, "terminal.json"),
+            Environment.GetEnvironmentVariable("AGOPENWEB_MIXER"));
+        if (terminal.Present)
+        {
+            terminal.Restore();
+            server.MapPost("/terminal", 0, req => Task.FromResult(ChangeTerminal(req, terminal)));
+        }
+
         await server.StartAsync().ConfigureAwait(false);
         _broadcaster.Start(BroadcastLoop);
         _server = server;
+    }
+
+    // POST /terminal?day=0|1&brightness=&volume=&save=1, each may be left out: reply { brightness, volume }, null for
+    // one this terminal doesn't have.
+    internal static SimpleWebServer.Response ChangeTerminal(SimpleWebServer.PostRequest req, TerminalDevice terminal)
+    {
+        if (!req.Local) return new SimpleWebServer.Response(403, "text/plain", "this screen only"u8.ToArray());
+        string Q(string k) => req.Query.TryGetValue(k, out var v) ? v : "";
+        int? N(string k) => int.TryParse(Q(k), System.Globalization.NumberStyles.None,
+            System.Globalization.CultureInfo.InvariantCulture, out var n) ? n : null;
+        var now = terminal.Set(Q("day") switch { "1" => true, "0" => false, _ => null }, N("brightness"), N("volume"), Q("save") == "1");
+        return SimpleWebServer.Response.Text(
+            System.Text.Json.JsonSerializer.Serialize(new { brightness = now.Brightness, volume = now.Volume }), "application/json",
+            new[] { ("Cache-Control", "no-store") });
     }
 
     // A bug report the app wrote: filename only (no path traversal), bugreport_*.zip, present.

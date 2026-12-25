@@ -43,6 +43,65 @@ saImagery.addEventListener('pointerdown', e => {
 });
 const saExtra = document.getElementById('sa-extracount');
 saExtra.addEventListener('change', () => { const v = parseInt(saExtra.value); if (Number.isFinite(v)) cfgSend('display.extraGuidelinesCount', v); });
+// ---- a cab terminal's brightness and volume (?hwkeys: its own screen) ----
+// The host sets the hardware and keeps the values (TerminalDevice): a brightness for day and one for night, so the
+// slider shows and changes that of the colours in use. Elsewhere the host has no /terminal and nothing shows.
+const saTerm = {
+  box: document.getElementById('sa-terminal'), sending: false, next: {}, tone: -1e9,
+  row: { brightness: ['sa-bri', 'sa-brival', 'sa-brirow', 'sa-brilabel'], volume: ['sa-vol', 'sa-volval', 'sa-volrow', 'sa-vollabel'] },
+};
+// One request at a time; what changes meanwhile waits together, the newest of each: a drawn slider changes faster
+// than a slow terminal follows.
+async function terminalSet(change) {
+  Object.assign(saTerm.next, change);
+  if (saTerm.sending) return;
+  saTerm.sending = true;
+  while (Object.keys(saTerm.next).length) {
+    const query = new URLSearchParams(saTerm.next);
+    saTerm.next = {};
+    try {
+      const r = await fetch('/terminal?' + query, { method: 'POST' });
+      if (!r.ok) continue;
+      showTerminal(await r.json());
+      if (query.has('volume')) volumeTone();
+    } catch (_) { /* the host is away: the slider goes back with the next answer */ }
+  }
+  saTerm.sending = false;
+}
+// Heard while the volume is drawn, each time at the volume the host has just set.
+function volumeTone() {
+  if (performance.now() - saTerm.tone < 350) return;
+  saTerm.tone = performance.now();
+  Sounds.play(8); // SectionOn, the shortest
+}
+function showTerminal(now) {
+  for (const k in saTerm.row) {
+    const [slider, value, row, label] = saTerm.row[k].map(id => document.getElementById(id));
+    row.hidden = label.hidden = now[k] === null;
+    if (now[k] === null || slider.dataset.held || k in saTerm.next) continue;
+    slider.value = now[k]; value.textContent = now[k] + '%';
+  }
+  saTerm.box.hidden = now.brightness === null && now.volume === null;
+}
+if (new URLSearchParams(location.search).has('hwkeys')) {
+  for (const k in saTerm.row) {
+    const slider = document.getElementById(saTerm.row[k][0]), value = document.getElementById(saTerm.row[k][1]);
+    // Kept once the slider is still: WebKit sends no 'change' after a finger's drag.
+    let still = 0;
+    slider.addEventListener('input', () => {
+      const now = slider.value;
+      slider.dataset.held = '1'; value.textContent = now + '%';
+      terminalSet({ [k]: now });
+      clearTimeout(still);
+      still = setTimeout(() => {
+        delete slider.dataset.held;
+        terminalSet({ [k]: now, save: 1 });
+      }, 600);
+    });
+  }
+  // Said once at the start and at every change.
+  addEventListener('daynight', () => terminalSet({ day: mapIsDay ? 1 : 0 }));
+}
 function populateScreenAlerts() {
   if (!config || !config.display) return;
   const d = config.display;

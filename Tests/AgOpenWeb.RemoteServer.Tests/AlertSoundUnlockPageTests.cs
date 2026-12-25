@@ -57,9 +57,24 @@ public class AlertSoundUnlockPageTests
             """), Is.EqualTo("resumed=1 primed=all listening=0 again=0"));
     }
 
-    private static string Run(string body)
+    [TestCase("?hwkeys", "suspended played=running then=suspended", TestName = "On a cab terminal the sound sleeps until one is played")]
+    [TestCase("", "running played=running then=running", TestName = "Elsewhere the sound stays awake")]
+    public void The_context_sleeps_on_a_cab_terminal_only(string search, string expected)
     {
-        var script = new StringBuilder("""
+        Assert.That(Run("""
+            (async () => {
+              const W = ms => new Promise(r => setTimeout(r, ms));
+              dispatch(map, 'pointerdown'); await W(1200);
+              const before = ctx.state; Sounds.play(8); await W(1200);
+              const during = ctx.state; for (const s of started) s.onended && s.onended(); await W(1200);
+              out(before + ' played=' + during + ' then=' + ctx.state);
+            })();
+            """, search), Is.EqualTo(expected));
+    }
+
+    private static string Run(string body, string search = "")
+    {
+        var script = new StringBuilder("globalThis.location = { search: '" + search + "' };\n").Append("""
             const log = { resumed: 0, primed: 0 };
             const audios = [];
             // An event target as the DOM keeps one: a listener is one type, function and phase, a
@@ -94,11 +109,14 @@ public class AlertSoundUnlockPageTests
             }
             globalThis.window = target(null);
             window.AudioContext = class {
-              constructor() { this.state = 'suspended'; }
+              constructor() { this.state = 'suspended'; globalThis.ctx = this; }
+              suspend() { this.state = 'suspended'; return Promise.resolve(); }
+              createBufferSource() { const s = { connect() {}, start() { started.push(s); } }; return s; }
               resume() { log.resumed++; this.state = 'running'; return Promise.resolve(); }
-              decodeAudioData() { return new Promise(() => {}); }
+              decodeAudioData() { return Promise.resolve({}); }
             };
-            globalThis.fetch = () => new Promise(() => {});
+            const started = [];
+            globalThis.fetch = () => Promise.resolve({ arrayBuffer: async () => null });
             globalThis.Audio = class {
               constructor(src) { this.src = src; this.muted = false; audios.push(this); }
               play() { if (this.muted) log.primed++; return new Promise(() => {}); }

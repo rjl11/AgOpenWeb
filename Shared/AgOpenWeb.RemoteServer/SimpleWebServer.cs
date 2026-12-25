@@ -39,8 +39,9 @@ public sealed class SimpleWebServer
         public static readonly Response TooLarge = new(413, "text/plain", "too large"u8.ToArray());
     }
 
-    /// <summary>A POST as a handler sees it: the decoded query string and the raw body.</summary>
-    public sealed record PostRequest(IReadOnlyDictionary<string, string> Query, byte[] Body);
+    /// <summary>A POST as a handler sees it: the decoded query string, the raw body, and whether it came from this
+    /// very machine.</summary>
+    public sealed record PostRequest(IReadOnlyDictionary<string, string> Query, byte[] Body, bool Local = false);
 
     private readonly int _port;
     private readonly Dictionary<string, Func<Task<Response>>> _exact = new(StringComparer.Ordinal);
@@ -139,7 +140,8 @@ public sealed class SimpleWebServer
                     // A body can take longer than the idle wait: a phone video over cab Wi-Fi.
                     using var bodyCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
                     bodyCts.CancelAfter(BodyTimeout);
-                    var postResp = await ServePostAsync(stream, req, post.Handler, post.MaxBody, bodyCts.Token).ConfigureAwait(false);
+                    var postResp = await ServePostAsync(stream, req, post.Handler, post.MaxBody,
+                        client.Client.RemoteEndPoint is IPEndPoint { Address: var a } && IPAddress.IsLoopback(a), bodyCts.Token).ConfigureAwait(false);
                     var ok = await WriteResponseAsync(stream, postResp, keepAlive: postResp.Status < 400, ct).ConfigureAwait(false);
                     if (!ok) return;
                     if (postResp.Status >= 400) { await CloseUnreadAsync(client, stream).ConfigureAwait(false); return; }
@@ -200,7 +202,7 @@ public sealed class SimpleWebServer
     }
 
     private static async Task<Response> ServePostAsync(Stream stream, Request req,
-        Func<PostRequest, Task<Response>> handler, int maxBody, CancellationToken ct)
+        Func<PostRequest, Task<Response>> handler, int maxBody, bool local, CancellationToken ct)
     {
         if (!req.Headers.TryGetValue("content-length", out var cl)
             || !int.TryParse(cl, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var len))
@@ -216,7 +218,7 @@ public sealed class SimpleWebServer
             if (n == 0) return new Response(400, "text/plain", "incomplete body"u8.ToArray());
             read += n;
         }
-        return await handler(new PostRequest(req.Query, body)).ConfigureAwait(false);
+        return await handler(new PostRequest(req.Query, body, local)).ConfigureAwait(false);
     }
 
     // ---- HTTP request parsing ----

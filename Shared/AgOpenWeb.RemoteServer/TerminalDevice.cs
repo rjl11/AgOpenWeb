@@ -1,0 +1,157 @@
+// AgOpenWeb
+// Copyright (C) 2024-2026 AgOpenWeb Contributors
+// SPDX-License-Identifier: Apache-2.0
+
+using System;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+
+namespace AgOpenWeb.RemoteServer;
+
+/// <summary>
+/// The screen's brightness and the sound volume of a cab terminal that runs the host and shows it on its own screen
+/// (Linux: a backlight the host may write, a mixer named in AGOPENWEB_MIXER as "card:control:highest"). A brightness
+/// for day and one for night, and the volume, are kept in terminal.json. The buttons' light follows the brightness.
+/// Anywhere else there is nothing to set and the page shows no sliders.
+/// </summary>
+public sealed class TerminalDevice
+{
+    /// <summary>The lowest brightness, percent: the screen must stay readable, or it can't be set back.</summary>
+    public const int DarkestPercent = 5;
+    private const int DarkestRaw = 4;
+
+    public sealed record Settings(int Day = 100, int Night = 40, int Volume = 20, bool IsDay = true);
+    public sealed record State(int? Brightness, int? Volume);
+
+    private readonly object _gate = new();
+    private readonly string? _backlight, _keys, _mixerCard, _mixerControl;
+    private readonly int _mixerMax;
+    private readonly string _file;
+    private readonly Action<string, string[]> _run;
+    private Settings _now;
+
+    public TerminalDevice(string file, string? mixer = null, string sys = "/sys/class", Action<string, string[]>? run = null)
+    {
+        _file = file;
+        _run = run ?? Run;
+        _backlight = Writable(Path.Combine(sys, "backlight"), "*");
+        _keys = Writable(Path.Combine(sys, "leds"), "*kbd_backlight");
+        if ((mixer ?? "").Split(':') is [{ Length: > 0 } card, { Length: > 0 } control, var max]
+            && int.TryParse(max, NumberStyles.None, CultureInfo.InvariantCulture, out _mixerMax) && _mixerMax > 0)
+            (_mixerCard, _mixerControl) = (card, control);
+        _now = Load();
+    }
+
+    /// <summary>There is something here to set.</summary>
+    public bool Present => _backlight is not null || _mixerCard is not null;
+
+    public State Now
+    {
+        get { lock (_gate) return new State(_backlight is null ? null : _now.IsDay ? _now.Day : _now.Night, _mixerCard is null ? null : _now.Volume); }
+    }
+
+    /// <summary>Set what was kept, at the start.</summary>
+    public void Restore()
+    {
+        lock (_gate) { WriteBrightness(); WriteVolume(); }
+    }
+
+    /// <summary>Change what is given (null: leave it) and keep it when <paramref name="save"/> says so: a slider
+    /// being drawn sends many values and saves the last.</summary>
+    public State Set(bool? day, int? brightness, int? volume, bool save)
+    {
+        lock (_gate)
+        {
+            var was = _now;
+            if (day is { } d) _now = _now with { IsDay = d };
+            if (brightness is { } b)
+            {
+                b = Math.Clamp(b, DarkestPercent, 100);
+                _now = _now.IsDay ? _now with { Day = b } : _now with { Night = b };
+            }
+            if (volume is { } v) _now = _now with { Volume = Math.Clamp(v, 0, 100) };
+            if (day is not null || brightness is not null) WriteBrightness();
+            if (volume is not null && _now.Volume != was.Volume) WriteVolume();
+            if (save || _now.IsDay != was.IsDay) Save();
+            return Now;
+        }
+    }
+
+    /// <summary>The eye sees steps of light by their ratio, so half the slider is less than half the light.</summary>
+    public static int Light(int percent, int max) =>
+        Math.Clamp((int)Math.Round(max * Math.Pow(percent / 100.0, 2)), Math.Min(DarkestRaw, max), max);
+
+    private void WriteBrightness()
+    {
+        int percent = _now.IsDay ? _now.Day : _now.Night;
+        foreach (var dir in new[] { _backlight, _keys })
+        {
+            if (dir is null) continue;
+            try
+            {
+                int max = int.Parse(File.ReadAllText(Path.Combine(dir, "max_brightness")).Trim(), CultureInfo.InvariantCulture);
+                // The buttons need no light by day.
+                int raw = dir == _keys && _now.IsDay ? 0 : Light(percent, max);
+                File.WriteAllText(Path.Combine(dir, "brightness"), raw.ToString(CultureInfo.InvariantCulture));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException) { /* as it was */ }
+        }
+    }
+
+    private void WriteVolume()
+    {
+        if (_mixerCard is null) return;
+        int raw = (int)Math.Round(_mixerMax * _now.Volume / 100.0);
+        if (_now.Volume > 0) raw = Math.Max(raw, 1);
+        _run("amixer", ["-q", "-c", _mixerCard, "set", _mixerControl!, raw.ToString(CultureInfo.InvariantCulture)]);
+    }
+
+    private static void Run(string program, string[] args)
+    {
+        try
+        {
+            using var p = Process.Start(new ProcessStartInfo(program, args) { RedirectStandardError = true, RedirectStandardOutput = true });
+            p?.WaitForExit(2000);
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { /* no mixer program */ }
+    }
+
+    // The first directory of that name whose brightness this user may write.
+    private static string? Writable(string root, string name)
+    {
+        if (!OperatingSystem.IsLinux() && root.StartsWith("/sys", StringComparison.Ordinal)) return null;
+        try
+        {
+            return !Directory.Exists(root) ? null : Directory.GetDirectories(root, name).Order().FirstOrDefault(d =>
+            {
+                try { using var f = new FileStream(Path.Combine(d, "brightness"), FileMode.Open, FileAccess.Write); return true; }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+            });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    private Settings Load()
+    {
+        try
+        {
+            var s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(_file)) ?? new Settings();
+            return s with { Day = Math.Clamp(s.Day, DarkestPercent, 100), Night = Math.Clamp(s.Night, DarkestPercent, 100), Volume = Math.Clamp(s.Volume, 0, 100) };
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { return new Settings(); }
+    }
+
+    private void Save()
+    {
+        try
+        {
+            // Beside it and then in its place: a power cut leaves the old one or the new one.
+            File.WriteAllText(_file + ".new", JsonSerializer.Serialize(_now));
+            File.Move(_file + ".new", _file, overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* kept until the restart */ }
+    }
+}

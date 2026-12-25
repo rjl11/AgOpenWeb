@@ -287,6 +287,13 @@
        (config.set|…). -->
   <div id="screenalerts" class="ln-panel sa-panel">
     <div class="ln-hdr"><span class="ln-hdr-title">Screen &amp; Alerts</span><button class="ln-x ln-closex" title="Close">✕</button></div>
+    <!-- A cab terminal's own screen and speaker (/terminal): shown on that screen only. -->
+    <div id="sa-terminal" hidden>
+      <div class="cfg-label" id="sa-brilabel">Brightness</div>
+      <div class="as-valrow" id="sa-brirow"><span class="as-valbox" id="sa-brival">—</span><input class="cfg-slider" id="sa-bri" type="range" min="5" max="100" step="1"></div>
+      <div class="cfg-label" id="sa-vollabel">Volume</div>
+      <div class="as-valrow" id="sa-volrow"><span class="as-valbox" id="sa-volval">—</span><input class="cfg-slider" id="sa-vol" type="range" min="0" max="100" step="1"></div>
+    </div>
     <div class="cfg-label">Display</div>
     <div class="sa-grid">
       <button class="sa-tgl" data-key="display.gridVisible"><img class="sa-ic" src="/icons/ConD_Grid.png" alt="">Grid</button>
@@ -315,6 +322,9 @@
     </div>
     <div class="cfg-label">UI Size</div>
     <div class="sa-grid sa-uiscale">
+      <button class="sa-scale" data-scale="70">70%</button>
+      <button class="sa-scale" data-scale="80">80%</button>
+      <button class="sa-scale" data-scale="90">90%</button>
       <button class="sa-scale" data-scale="100">100%</button>
       <button class="sa-scale" data-scale="115">115%</button>
       <button class="sa-scale" data-scale="130">130%</button>
