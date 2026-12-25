@@ -32,7 +32,8 @@ function updateControlUi() {
   if (iHoldControl && !had && wasObserver && typeof showToast === 'function')
     showToast(tr('This screen now has control'));
   wasObserver = !iHoldControl && lastControl.held;
-  if (iHoldControl) { applyMobileQualityCap(); reportMaxTexture(); } // host-wide: sent once we may (#397)
+  if (iHoldControl) applyMobileQualityCap(); // host-wide: sent once we may (#397)
+  if (iHoldControl && !had) reportMaxTexture(); // each time: the host may have dropped it, or be a new one
   if (typeof renderHostPrompt === 'function') renderHostPrompt(); // who may answer
   if (typeof updateAsGated === 'function') updateAsGated(); // re-gate AutoSteer actions
   if (document.getElementById('recpath').classList.contains('open')) renderRecPath(); // re-gate Play

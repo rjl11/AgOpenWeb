@@ -216,9 +216,14 @@ function applyMobileQualityCap() {
 // The largest texture this browser's GPU holds (often 4096 on tablets). The host keeps the
 // coverage grid within it, so coverage always fits one GPU render target; a bigger grid
 // falls back to a 2D canvas that is copied whole several times over and can get a tablet's
-// web view killed for memory. Read from CanvasKit's own context once it exists; sent once.
+// web view killed for memory. Read from CanvasKit's own context once it exists.
+//
+// Sent whenever this screen gets control, and again while the grid the host sends is still too
+// big. Once was not enough: loading CanvasKit can hold a slow device's page up for longer than
+// the host's deadman (1.5 s), so the host has taken control away and drops the command before
+// the page hears of it; and a host that was restarted has not been told at all.
+const MAX_TEXTURE_RETRY_MS = 2000;
 let maxTextureSide = 0;
-let maxTextureSent = false;
 function readMaxTextureSide() {
   try {
     // The context CanvasKit made: asking for the same type returns it, not a new one.
@@ -233,10 +238,13 @@ function readMaxTextureSide() {
   } catch (e) { return 0; }
 }
 function reportMaxTexture() {
-  if (maxTextureSent || !iHoldControl || maxTextureSide <= 0) return;
-  maxTextureSent = true;
-  transport.send('display.maxTexture|' + maxTextureSide);
+  if (!iHoldControl || maxTextureSide <= 0) return;
+  transport.send('display.maxTexture|' + maxTextureSide); // the host only ever tightens: repeats do nothing
 }
+function checkCoverageFitsTexture() {
+  if (cov && Math.max(cov.width, cov.height) > maxTextureSide) reportMaxTexture();
+}
+setInterval(checkCoverageFitsTexture, MAX_TEXTURE_RETRY_MS);
 
 // How this browser draws the map, for the bug report dump (system_info.txt on the host): the
 // WebGL renderer (a tablet without a GPU driver shows Mesa's "llvmpipe": the map is drawn by
