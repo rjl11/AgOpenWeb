@@ -13,7 +13,7 @@ namespace AgOpenWeb.RemoteServer;
 
 /// <summary>
 /// The screen's brightness and the sound volume of a cab terminal that runs the host and shows it on its own screen
-/// (Linux: a backlight the host may write, a mixer named in AGOPENWEB_MIXER as "card:control:highest"). A brightness
+/// (Linux: a backlight the host may write, a mixer named in AGOPENWEB_MIXER as "card:control:lowest heard:highest"). A brightness
 /// for day and one for night, and the volume, are kept in terminal.json. The buttons' light follows the brightness, day and night;
 /// a button that can have any colour gets the one in AGOPENWEB_BUTTON_COLOUR (percent "red:green:blue"), or white.
 /// Anywhere else there is nothing to set and the page shows no sliders.
@@ -34,7 +34,7 @@ public sealed class TerminalDevice
     private readonly string? _backlight, _mixerCard, _mixerControl;
     // The lights of the buttons, each with its share of the brightness: the white one, and the colours of a button that has them.
     private readonly (string Dir, double Share)[] _keys;
-    private readonly int _mixerMax;
+    private readonly int _mixerMin, _mixerMax;
     private readonly string _file, _uptime;
     private readonly string? _state;
     private readonly Action<string, string[]> _run;
@@ -53,8 +53,9 @@ public sealed class TerminalDevice
         _keys = new[] { "*kbd_backlight", "red*status", "green*status", "blue*status" }
             .Select((name, i) => (Dir: Writable(Path.Combine(sys, "leds"), name), Share: i > 0 && share.Length == 3 ? share[i - 1] : 1))
             .Where(k => k.Dir is not null).Select(k => (k.Dir!, k.Share)).ToArray();
-        if ((mixer ?? "").Split(':') is [{ Length: > 0 } card, { Length: > 0 } control, var max]
-            && int.TryParse(max, NumberStyles.None, CultureInfo.InvariantCulture, out _mixerMax) && _mixerMax > 0)
+        if ((mixer ?? "").Split(':') is [{ Length: > 0 } card, { Length: > 0 } control, var min, var max]
+            && int.TryParse(min, NumberStyles.None, CultureInfo.InvariantCulture, out _mixerMin)
+            && int.TryParse(max, NumberStyles.None, CultureInfo.InvariantCulture, out _mixerMax) && _mixerMax > _mixerMin)
             (_mixerCard, _mixerControl) = (card, control);
         _now = Load();
     }
@@ -137,8 +138,8 @@ public sealed class TerminalDevice
     private void WriteVolume()
     {
         if (_mixerCard is null) return;
-        int raw = (int)Math.Round(_mixerMax * _now.Volume / 100.0);
-        if (_now.Volume > 0) raw = Math.Max(raw, 1);
+        // A mixer can be silent far up its scale (the MAX9850: 24 of 64 steps), so 1 % is the lowest step that is heard.
+        int raw = _now.Volume == 0 ? 0 : (int)Math.Round(_mixerMin + (_mixerMax - _mixerMin) * _now.Volume / 100.0);
         _run("amixer", ["-q", "-c", _mixerCard, "set", _mixerControl!, raw.ToString(CultureInfo.InvariantCulture)]);
     }
 

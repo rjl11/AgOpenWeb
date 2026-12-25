@@ -35,7 +35,7 @@ public class TerminalDeviceTests
     [TearDown]
     public void TearDown() => Directory.Delete(_dir, true);
 
-    private TerminalDevice Make(string? mixer = "Card:Headphone:63") =>
+    private TerminalDevice Make(string? mixer = "Card:Headphone:32:63") =>
         new(_file, mixer, _dir, (program, args) => _ran.Add(program + " " + string.Join(' ', args)));
 
     private int Raw(string dir) => int.Parse(File.ReadAllText(Path.Combine(_dir, dir, "brightness")));
@@ -95,7 +95,7 @@ public class TerminalDeviceTests
         t.Set(null, null, 1, false);
         t.Set(null, null, 0, false);
         t.Set(null, null, 400, false);
-        Assert.That(_ran, Is.EqualTo(new[] { 32, 1, 0, 63 }.Select(v => $"amixer -q -c Card set Headphone {v}")));
+        Assert.That(_ran, Is.EqualTo(new[] { 48, 32, 0, 63 }.Select(v => $"amixer -q -c Card set Headphone {v}")));
     }
 
     [Test]
@@ -105,7 +105,7 @@ public class TerminalDeviceTests
         File.WriteAllText(Path.Combine(_dir, "backlight/backlight/brightness"), "255");
         _ran.Clear();
         Make().Restore();
-        Assert.That((Raw("backlight/backlight"), _ran.Single()), Is.EqualTo((64, "amixer -q -c Card set Headphone 19")));
+        Assert.That((Raw("backlight/backlight"), _ran.Single()), Is.EqualTo((64, "amixer -q -c Card set Headphone 41")));
     }
 
     [Test]
@@ -123,6 +123,7 @@ public class TerminalDeviceTests
         {
             Assert.That(Make(null).Present, Is.False);
             Assert.That(Make("Card").Present, Is.False);
+            Assert.That(Make("Card:Headphone:63").Present, Is.False);
             Assert.That(Make().Now, Is.EqualTo(new TerminalDevice.State(null, 20)));
         });
     }
