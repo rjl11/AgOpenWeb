@@ -15,9 +15,16 @@ function wheelScrollsPanel(e) {
   }
   return false;
 }
+// WPE WebKit (kiosk screens on small Linux boards) sends wheel events for a finger that is drawn over
+// the page and whose touch the page didn't claim. They scroll a pop-up, as they should, but are
+// no reason to zoom the map.
+let _fingers = 0; // on the screen now
+for (const t of ['touchstart', 'touchend', 'touchcancel'])
+  addEventListener(t, e => { _fingers = e.touches.length; }, { capture: true, passive: true });
 addEventListener('wheel', e => {
   if (!e.ctrlKey && wheelScrollsPanel(e)) return;
   e.preventDefault();
+  if (_fingers) return;
   pxPerM *= e.deltaY < 0 ? 1.1 : 0.9;
   pxPerM = Math.min(200, Math.max(0.2, pxPerM));
 }, { passive: false });
@@ -31,9 +38,11 @@ addEventListener('wheel', e => {
 for (const t of ['gesturestart', 'gesturechange', 'gestureend'])
   addEventListener(t, e => e.preventDefault(), { passive: false });
 // Belt-and-suspenders for touch browsers without gesture* (e.g. some Android): a
-// 2+-finger move is a pinch — swallow it so the page can't zoom/pan. Single-finger
-// touches pass through to the map pan / panel scroll untouched.
-addEventListener('touchmove', e => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+// 2+-finger move is a pinch — swallow it so the page can't zoom/pan. A single finger on the map
+// is the map's too: it pans by pointer events, and in WPE WebKit, which doesn't mind the canvas's
+// touch-action, an unclaimed one came as wheel events as well and zoomed the map while it panned.
+// Elsewhere single-finger touches pass through to the panel scroll untouched.
+addEventListener('touchmove', e => { if (e.touches.length > 1 || e.target === ckcv) e.preventDefault(); }, { passive: false });
 // iOS double-tap-to-zoom is NOT a gesture* event and slips past per-element touch-action when
 // rapid taps land between/across nav buttons → it magnifies the whole page (chrome off-screen)
 // and thrashes layout (render stutter / audio glitch / LINK spike are that main-thread jank).
