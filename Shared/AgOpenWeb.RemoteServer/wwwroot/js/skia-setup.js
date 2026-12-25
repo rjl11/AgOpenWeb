@@ -65,6 +65,30 @@ function zoomRect(el) {
   if (k === 1) return r;
   return { left: r.left * k, right: r.right * k, top: r.top * k, bottom: r.bottom * k, width: r.width * k, height: r.height * k };
 }
+// The bottom nav is centred on the map, and on a small screen it is as wide as the screen: the
+// left nav, which reaches down beside it, then lay over its first button. It moves aside, and
+// its buttons get narrower (.bn-btn's min-width at least) when it doesn't fit beside it.
+const BAR_CLEAR = 3; // screen px
+// Where a bar `w` wide, centred on `mid`, goes between two limits: its width and its shift.
+function fitBar(w, mid, from, to) {
+  const width = Math.min(w, Math.max(0, to - from)), left = Math.min(Math.max(mid - width / 2, from), to - width);
+  return { width, shift: left + width / 2 - mid };
+}
+function placeBottomNav() {
+  const nav = document.getElementById('bottomnav'), bar = nav && nav.querySelector('.bn-bar');
+  if (!bar) return;
+  bar.style.maxWidth = ''; nav.style.transform = '';
+  const b = zoomRect(bar);
+  if (!(b.height > 0)) return; // not shown
+  let from = mapL, to = innerWidth - mapR;
+  const l = zoomRect(document.getElementById('leftnav')), r = zoomRect(document.getElementById('rightnav'));
+  if (l.height > 0 && l.bottom > b.top) from = l.right + BAR_CLEAR;
+  if (r.height > 0 && r.bottom > b.top) to = r.left - BAR_CLEAR;
+  if (b.left >= from && b.right <= to) return;
+  const f = fitBar(b.width, b.left + b.width / 2, from, to);
+  if (f.width < b.width) bar.style.maxWidth = f.width / uiZoom + 'px';
+  if (f.shift) nav.style.transform = `translateX(${f.shift / uiZoom}px)`;
+}
 // The right nav grows down from the top, the bottom bars up from the bottom, and the gauge
 // + camera pad and the clock sit in the bottom-right corner between them. When they meet
 // (a big UI size, a short screen, many buttons) the corner moves rather than being
@@ -76,6 +100,7 @@ function placeCorner() {
   const rn = document.getElementById('rightnav'), lr = document.getElementById('lowerright');
   const clock = document.getElementById('clock'), stack = document.getElementById('bottomstack');
   if (!rn || !lr || !clock || !stack) return;
+  placeBottomNav();
   lr.style.right = ''; clock.style.right = '';
   const bars = [...stack.children].map(zoomRect).filter(b => b.height > 0), nav = zoomRect(rn);
   // Up until it is clear of the bars (and the clock) it shares some width with.
@@ -105,6 +130,7 @@ function placeCorner() {
 }
 if (window.ResizeObserver) {
   const ro = new ResizeObserver(placeCorner);
+  ro.observe(document.getElementById('leftnav'));
   ro.observe(document.getElementById('rightnav'));
   ro.observe(document.getElementById('bottomstack'));
   for (const bar of document.getElementById('bottomstack').children) ro.observe(bar);

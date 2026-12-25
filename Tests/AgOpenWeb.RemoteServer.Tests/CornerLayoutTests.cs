@@ -46,6 +46,17 @@ public class CornerLayoutTests
         Assert.That(r.GetProperty("styles").GetString(), Is.EqualTo("|||"));
     }
 
+    // The bar's width and centre, and the limits either side: the width and the shift it gets.
+    [TestCase(756, 400, 68, 800, 732, 34, TestName = "Beside_the_left_nav_on_a_small_screen_the_bottom_bar_is_narrower_and_moves")]
+    [TestCase(600, 400, 68, 800, 600, 0, TestName = "A_bottom_bar_that_fits_stays")]
+    [TestCase(700, 400, 68, 800, 700, 18, TestName = "A_bottom_bar_that_fits_beside_the_left_nav_only_moves")]
+    [TestCase(700, 400, 0, 727, 700, -23, TestName = "A_bottom_bar_moves_away_from_the_right_nav_too")]
+    public void The_bottom_bar_stays_clear_of_the_navs(int w, int mid, int from, int to, int width, int shift)
+    {
+        var r = Node(Part("skia-setup.js", @"\nfunction fitBar\(.*?\n\}\n") + $"const f = fitBar({w}, {mid}, {from}, {to}); process.stdout.write(f.width + ' ' + f.shift);");
+        Assert.That(r, Is.EqualTo($"{width} {shift}"));
+    }
+
     [TestCase("", 1.0, TestName = "With_no_gauge_near_the_light_bar_keeps_its_size")]
     [TestCase("{ left: 583, top: 87 }", 1.0, TestName = "With_the_gauge_under_it_the_light_bar_keeps_its_size")]
     [TestCase("{ left: 583, top: 47 }", 0.75, TestName = "With_the_gauge_beside_it_the_light_bar_is_narrower")]
@@ -83,7 +94,7 @@ public class CornerLayoutTests
         const campad = { rect() { const r = lowerright.rect(); return rect(r.right - 136, r.bottom - 136, r.right, r.bottom); } };
         const el = { rightnav: fixed(NAV), lowerright, clock, bottomstack: { children: BARS.map(fixed) }, rollgauge };
         const document = { getElementById: id => el[id] };
-        const zoomRect = e => e.rect();
+        const zoomRect = e => e.rect(), placeBottomNav = () => {};
 
         """ + Part("skia-setup.js", @"\nlet besideHud = .*?\nfunction placeCorner\(\) \{.*?\n\}\n") + """
 
