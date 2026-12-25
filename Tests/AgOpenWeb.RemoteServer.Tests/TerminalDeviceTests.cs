@@ -118,7 +118,26 @@ public class TerminalDeviceTests
         });
     }
 
-    [TestCase(true, 200, "{\"brightness\":60,\"volume\":20}")]
+    [TestCase("ok", "on", false, null)]
+    [TestCase("memory", "on", true, null)]
+    [TestCase("ok", "off 1300", false, 100)]
+    [TestCase("ok", "off 1100", false, 0, Description = "past the time: about to go")]
+    [TestCase(null, null, false, null, Description = "the files are not there yet")]
+    [TestCase("ok", "off soon", false, null)]
+    public void The_systems_warnings_are_told(string? data, string? ignition, bool memory, int? offIn)
+    {
+        if (data is not null) File.WriteAllText(Path.Combine(_dir, "data"), data + "\n");
+        if (ignition is not null) File.WriteAllText(Path.Combine(_dir, "ignition"), ignition + "\n");
+        File.WriteAllText(Path.Combine(_dir, "uptime"), "1200.40 900.00\n");
+        var t = new TerminalDevice(_file, null, _dir, (_, _) => { }, _dir, Path.Combine(_dir, "uptime"));
+        Assert.That(t.Told, Is.EqualTo(new TerminalDevice.Notices(memory, offIn)));
+    }
+
+    [Test]
+    public void Without_a_state_directory_nothing_is_told() =>
+        Assert.That(Make().Told, Is.EqualTo(new TerminalDevice.Notices(false, null)));
+
+    [TestCase(true, 200, "{\"brightness\":60,\"volume\":20,\"memory\":false,\"offIn\":null}")]
     [TestCase(false, 403, "this screen only")]
     public void Only_the_terminals_own_screen_may_change_it(bool local, int status, string body)
     {

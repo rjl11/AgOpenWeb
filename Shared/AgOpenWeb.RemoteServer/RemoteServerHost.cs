@@ -520,10 +520,11 @@ public sealed class RemoteServerHost
 
         // Brightness and volume of a cab terminal (TerminalDevice), for the page on its own screen only.
         var terminal = new TerminalDevice(Path.Combine(AgOpenWeb.Services.AppDataRoot.Documents, "terminal.json"),
-            Environment.GetEnvironmentVariable("AGOPENWEB_MIXER"));
+            Environment.GetEnvironmentVariable("AGOPENWEB_MIXER"), state: Environment.GetEnvironmentVariable("AGOPENWEB_TERMINAL_STATE"));
         if (terminal.Present)
         {
             terminal.Restore();
+            server.MapGet("/terminal", () => TerminalReply(terminal));
             server.MapPost("/terminal", 0, req => Task.FromResult(ChangeTerminal(req, terminal)));
         }
 
@@ -532,18 +533,24 @@ public sealed class RemoteServerHost
         _server = server;
     }
 
-    // POST /terminal?day=0|1&brightness=&volume=&save=1, each may be left out: reply { brightness, volume }, null for
-    // one this terminal doesn't have.
+    // POST /terminal?day=0|1&brightness=&volume=&save=1, each may be left out. The reply, also to a GET: { brightness, volume,
+    // memory, offIn }, null for one this terminal doesn't have (TerminalDevice.Notices for the last two).
     internal static SimpleWebServer.Response ChangeTerminal(SimpleWebServer.PostRequest req, TerminalDevice terminal)
     {
         if (!req.Local) return new SimpleWebServer.Response(403, "text/plain", "this screen only"u8.ToArray());
         string Q(string k) => req.Query.TryGetValue(k, out var v) ? v : "";
         int? N(string k) => int.TryParse(Q(k), System.Globalization.NumberStyles.None,
             System.Globalization.CultureInfo.InvariantCulture, out var n) ? n : null;
-        var now = terminal.Set(Q("day") switch { "1" => true, "0" => false, _ => null }, N("brightness"), N("volume"), Q("save") == "1");
+        terminal.Set(Q("day") switch { "1" => true, "0" => false, _ => null }, N("brightness"), N("volume"), Q("save") == "1");
+        return TerminalReply(terminal);
+    }
+
+    internal static SimpleWebServer.Response TerminalReply(TerminalDevice terminal)
+    {
+        var (now, told) = (terminal.Now, terminal.Told);
         return SimpleWebServer.Response.Text(
-            System.Text.Json.JsonSerializer.Serialize(new { brightness = now.Brightness, volume = now.Volume }), "application/json",
-            new[] { ("Cache-Control", "no-store") });
+            System.Text.Json.JsonSerializer.Serialize(new { brightness = now.Brightness, volume = now.Volume, memory = told.Memory, offIn = told.OffIn }),
+            "application/json", new[] { ("Cache-Control", "no-store") });
     }
 
     // A bug report the app wrote: filename only (no path traversal), bugreport_*.zip, present.

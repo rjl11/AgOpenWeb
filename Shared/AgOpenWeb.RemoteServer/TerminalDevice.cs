@@ -25,17 +25,24 @@ public sealed class TerminalDevice
 
     public sealed record Settings(int Day = 100, int Night = 40, int Volume = 20, bool IsDay = true);
     public sealed record State(int? Brightness, int? Volume);
+    /// <summary>What the terminal's system says: fields and settings are in memory only; seconds until it switches off
+    /// after the ignition did (null: the ignition is on).</summary>
+    public sealed record Notices(bool Memory, int? OffIn);
 
     private readonly object _gate = new();
     private readonly string? _backlight, _keys, _mixerCard, _mixerControl;
     private readonly int _mixerMax;
-    private readonly string _file;
+    private readonly string _file, _uptime;
+    private readonly string? _state;
     private readonly Action<string, string[]> _run;
     private Settings _now;
 
-    public TerminalDevice(string file, string? mixer = null, string sys = "/sys/class", Action<string, string[]>? run = null)
+    public TerminalDevice(string file, string? mixer = null, string sys = "/sys/class", Action<string, string[]>? run = null,
+        string? state = null, string uptime = "/proc/uptime")
     {
         _file = file;
+        _state = string.IsNullOrEmpty(state) ? null : state;
+        _uptime = uptime;
         _run = run ?? Run;
         _backlight = Writable(Path.Combine(sys, "backlight"), "*");
         _keys = Writable(Path.Combine(sys, "leds"), "*kbd_backlight");
@@ -45,8 +52,30 @@ public sealed class TerminalDevice
         _now = Load();
     }
 
-    /// <summary>There is something here to set.</summary>
-    public bool Present => _backlight is not null || _mixerCard is not null;
+    /// <summary>There is something here to set or to tell.</summary>
+    public bool Present => _backlight is not null || _mixerCard is not null || _state is not null;
+
+    /// <summary>Read from the files the terminal's system keeps in AGOPENWEB_TERMINAL_STATE: "data" (ok or memory) and
+    /// "ignition" (on, or off and the uptime at which it switches off). A file that is missing says nothing.</summary>
+    public Notices Told
+    {
+        get
+        {
+            if (_state is null) return new Notices(false, null);
+            int? offIn = null;
+            if (Text(Path.Combine(_state, "ignition")).Split(' ') is ["off", var at]
+                && double.TryParse(at, NumberStyles.Float, CultureInfo.InvariantCulture, out var end)
+                && double.TryParse(Text(_uptime).Split(' ')[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var now))
+                offIn = Math.Max(0, (int)Math.Ceiling(end - now));
+            return new Notices(Text(Path.Combine(_state, "data")) == "memory", offIn);
+        }
+    }
+
+    private static string Text(string file)
+    {
+        try { return File.ReadAllText(file).Trim(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return ""; }
+    }
 
     public State Now
     {

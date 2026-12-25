@@ -62,7 +62,8 @@ async function terminalSet(change) {
     try {
       const r = await fetch('/terminal?' + query, { method: 'POST' });
       if (!r.ok) continue;
-      showTerminal(await r.json());
+      const now = await r.json();
+      showTerminal(now); showTerminalWarnings(now);
       if (query.has('volume')) volumeTone();
     } catch (_) { /* the host is away: the slider goes back with the next answer */ }
   }
@@ -83,7 +84,32 @@ function showTerminal(now) {
   }
   saTerm.box.hidden = now.brightness === null && now.volume === null;
 }
+// The ignition is off and the terminal counts down to switching itself off (offIn, seconds), or it can't save (memory).
+let termOffAt = null, termMemSeen = false;
+function showTerminalWarnings(now) {
+  termOffAt = now.offIn === null || now.offIn === undefined ? null : performance.now() + now.offIn * 1000;
+  document.getElementById('tw-mem').classList.toggle('show', !!now.memory && !termMemSeen);
+  tickTerminalOff();
+}
+function tickTerminalOff() {
+  const el = document.getElementById('tw-off');
+  el.classList.toggle('show', termOffAt !== null);
+  if (termOffAt === null) return;
+  const s = Math.max(0, Math.ceil((termOffAt - performance.now()) / 1000));
+  el.textContent = s > 0
+    ? tr('Ignition off: switching off in {t}', { t: Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') })
+    : tr('Switching off');
+}
 if (new URLSearchParams(location.search).has('hwkeys')) {
+  document.querySelector('#tw-mem button').addEventListener('click', () => { termMemSeen = true; document.getElementById('tw-mem').classList.remove('show'); });
+  setInterval(tickTerminalOff, 1000);
+  // Asked for, not sent: it changes a few times a day. No route (another host): asked once.
+  (async function watch() {
+    let there = true;
+    try { const r = await fetch('/terminal'); there = r.status !== 404; if (r.ok) showTerminalWarnings(await r.json()); }
+    catch (_) { /* the host is away: again later */ }
+    if (there) setTimeout(watch, 3000);
+  })();
   for (const k in saTerm.row) {
     const slider = document.getElementById(saTerm.row[k][0]), value = document.getElementById(saTerm.row[k][1]);
     // Kept once the slider is still: WebKit sends no 'change' after a finger's drag.
