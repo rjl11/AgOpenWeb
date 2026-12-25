@@ -294,6 +294,7 @@ function drawCoverageSk(canvas) {
   const minE = cov.originE, minN = cov.originN;
   const maxE = cov.originE + cov.width * cs, maxN = cov.originN + cov.height * cs;
   const saves = canvas.getSaveCount();
+  canvas.save(); // for the clip: without it the tractor and all else drawn after was cut too
   try {
     clipOutsideCoverageEdges(canvas);
     if (drawCoverageSharpSk(canvas, minE, minN, maxE, maxN)) return;
