@@ -14,7 +14,8 @@ namespace AgOpenWeb.RemoteServer;
 /// <summary>
 /// The screen's brightness and the sound volume of a cab terminal that runs the host and shows it on its own screen
 /// (Linux: a backlight the host may write, a mixer named in AGOPENWEB_MIXER as "card:control:highest"). A brightness
-/// for day and one for night, and the volume, are kept in terminal.json. The buttons' light follows the brightness.
+/// for day and one for night, and the volume, are kept in terminal.json. The buttons' light follows the brightness, day and night;
+/// a button that can have any colour gets the one in AGOPENWEB_BUTTON_COLOUR (percent "red:green:blue"), or white.
 /// Anywhere else there is nothing to set and the page shows no sliders.
 /// </summary>
 public sealed class TerminalDevice
@@ -30,7 +31,9 @@ public sealed class TerminalDevice
     public sealed record Notices(bool Memory, int? OffIn);
 
     private readonly object _gate = new();
-    private readonly string? _backlight, _keys, _mixerCard, _mixerControl;
+    private readonly string? _backlight, _mixerCard, _mixerControl;
+    // The lights of the buttons, each with its share of the brightness: the white one, and the colours of a button that has them.
+    private readonly (string Dir, double Share)[] _keys;
     private readonly int _mixerMax;
     private readonly string _file, _uptime;
     private readonly string? _state;
@@ -38,14 +41,18 @@ public sealed class TerminalDevice
     private Settings _now;
 
     public TerminalDevice(string file, string? mixer = null, string sys = "/sys/class", Action<string, string[]>? run = null,
-        string? state = null, string uptime = "/proc/uptime")
+        string? state = null, string uptime = "/proc/uptime", string? colour = null)
     {
         _file = file;
         _state = string.IsNullOrEmpty(state) ? null : state;
         _uptime = uptime;
         _run = run ?? Run;
         _backlight = Writable(Path.Combine(sys, "backlight"), "*");
-        _keys = Writable(Path.Combine(sys, "leds"), "*kbd_backlight");
+        var share = (colour ?? "").Split(':').Select(p =>
+            int.TryParse(p, NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? Math.Clamp(n, 0, 100) / 100.0 : 1).ToArray();
+        _keys = new[] { "*kbd_backlight", "red*status", "green*status", "blue*status" }
+            .Select((name, i) => (Dir: Writable(Path.Combine(sys, "leds"), name), Share: i > 0 && share.Length == 3 ? share[i - 1] : 1))
+            .Where(k => k.Dir is not null).Select(k => (k.Dir!, k.Share)).ToArray();
         if ((mixer ?? "").Split(':') is [{ Length: > 0 } card, { Length: > 0 } control, var max]
             && int.TryParse(max, NumberStyles.None, CultureInfo.InvariantCulture, out _mixerMax) && _mixerMax > 0)
             (_mixerCard, _mixerControl) = (card, control);
@@ -116,15 +123,12 @@ public sealed class TerminalDevice
     private void WriteBrightness()
     {
         int percent = _now.IsDay ? _now.Day : _now.Night;
-        foreach (var dir in new[] { _backlight, _keys })
+        foreach (var (dir, share) in _backlight is null ? _keys : _keys.Prepend((_backlight, 1)))
         {
-            if (dir is null) continue;
             try
             {
                 int max = int.Parse(File.ReadAllText(Path.Combine(dir, "max_brightness")).Trim(), CultureInfo.InvariantCulture);
-                // The buttons need no light by day.
-                int raw = dir == _keys && _now.IsDay ? 0 : Light(percent, max);
-                File.WriteAllText(Path.Combine(dir, "brightness"), raw.ToString(CultureInfo.InvariantCulture));
+                File.WriteAllText(Path.Combine(dir, "brightness"), ((int)Math.Round(Light(percent, max) * share)).ToString(CultureInfo.InvariantCulture));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException) { /* as it was */ }
         }

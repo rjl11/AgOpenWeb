@@ -520,7 +520,8 @@ public sealed class RemoteServerHost
 
         // Brightness and volume of a cab terminal (TerminalDevice), for the page on its own screen only.
         var terminal = new TerminalDevice(Path.Combine(AgOpenWeb.Services.AppDataRoot.Documents, "terminal.json"),
-            Environment.GetEnvironmentVariable("AGOPENWEB_MIXER"), state: Environment.GetEnvironmentVariable("AGOPENWEB_TERMINAL_STATE"));
+            Environment.GetEnvironmentVariable("AGOPENWEB_MIXER"), state: Environment.GetEnvironmentVariable("AGOPENWEB_TERMINAL_STATE"),
+            colour: Environment.GetEnvironmentVariable("AGOPENWEB_BUTTON_COLOUR"));
         if (terminal.Present)
         {
             terminal.Restore();

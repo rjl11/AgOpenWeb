@@ -24,7 +24,7 @@ public class TerminalDeviceTests
         _dir = Path.Combine(Path.GetTempPath(), "aow-terminal-" + Guid.NewGuid().ToString("N"));
         _file = Path.Combine(_dir, "terminal.json");
         _ran.Clear();
-        foreach (var d in new[] { "backlight/backlight", "leds/white_kbd_backlight", "leds/red_status" })
+        foreach (var d in new[] { "backlight/backlight", "leds/white_kbd_backlight", "leds/red_status", "leds/green_status", "leds/blue_status", "leds/mmc0" })
         {
             Directory.CreateDirectory(Path.Combine(_dir, d));
             File.WriteAllText(Path.Combine(_dir, d, "max_brightness"), "255\n");
@@ -68,13 +68,22 @@ public class TerminalDeviceTests
     }
 
     [Test]
-    public void The_buttons_are_lit_at_night_only_and_other_lights_left_alone()
+    public void The_buttons_are_lit_as_the_screen_day_and_night_and_other_lights_left_alone()
     {
         var t = Make();
         t.Set(true, 100, null, false);
-        Assert.That(Raw("leds/white_kbd_backlight"), Is.Zero);
+        Assert.That(Raw("leds/white_kbd_backlight"), Is.EqualTo(255));
         t.Set(false, 50, null, false);
-        Assert.That((Raw("leds/white_kbd_backlight"), Raw("leds/red_status")), Is.EqualTo((64, 77)));
+        Assert.That((Raw("leds/white_kbd_backlight"), Raw("leds/mmc0")), Is.EqualTo((64, 77)));
+    }
+
+    [TestCase(null, 64, 64, 64)]
+    [TestCase("100:50:0", 64, 32, 0)]
+    [TestCase("blue", 64, 64, 64, Description = "not a colour: white")]
+    public void The_coloured_button_has_its_colour_at_the_screens_brightness(string? colour, int red, int green, int blue)
+    {
+        new TerminalDevice(_file, null, _dir, (_, _) => { }, colour: colour).Set(true, 50, null, false);
+        Assert.That((Raw("leds/red_status"), Raw("leds/green_status"), Raw("leds/blue_status")), Is.EqualTo((red, green, blue)));
     }
 
     [Test]
