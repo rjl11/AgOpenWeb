@@ -146,6 +146,46 @@ public class MapDrawCostTests
         });
     }
 
+    /// <summary>A field worked to and fro is one line of thousands of points, never wholly off the screen: only its
+    /// stretches near the screen go into the mesh, and the picture is, to the pixel, the one of the whole line.</summary>
+    [TestCase(false, 8, TestName = "Only_the_stretches_of_a_long_line_near_the_screen_are_in_the_mesh_from_above")]
+    [TestCase(true, 2, TestName = "Only_the_stretches_of_a_long_line_near_the_screen_are_in_the_mesh_tilted")]
+    public void Only_the_stretches_of_a_long_line_near_the_screen_are_in_the_mesh(bool tilted, int fewer)
+    {
+        var line = new StringBuilder("[[");
+        int points = 0;
+        for (int pass = 0; pass < 40; pass++)
+            for (int i = 0; i <= 150; i++, points++)
+                line.Append(points == 0 ? "" : ",").Append(string.Create(CultureInfo.InvariantCulture,
+                    $"{{e:{(pass % 2 == 0 ? i - 75 : 75 - i)},n:{(pass - 20) * 3.1 + 0.2 * Math.Sin(i * 0.7)}}}"));
+        line.Append("]]");
+        var m = tilted ? Tilted : TopView;
+        var near = Edge(m, line.ToString());
+        var whole = Edge(m, line.ToString(), "coverageEdgeStretches = () => coverageEdges.map(l => [l, 0, l.length - 1]);");
+        TestContext.Out.WriteLine($"{points} points: {near.Meshes.Sum(x => x.Rows)} rows of {whole.Meshes.Sum(x => x.Rows)}");
+        using var a = MeshPicture(near);
+        using var b = MeshPicture(whole);
+        Assert.Multiple(() =>
+        {
+            Assert.That(near.Meshes.Sum(x => x.Rows) * fewer, Is.LessThan(whole.Meshes.Sum(x => x.Rows)));
+            Assert.That(b.Bytes.Any(v => v != 0), Is.True, "the line is in the picture");
+            Assert.That(a.Bytes.SequenceEqual(b.Bytes), Is.True, "the same picture");
+        });
+    }
+
+    private static SKBitmap MeshPicture(EdgeDrawn r) => Picture(c =>
+    {
+        foreach (var e in r.Meshes)
+        {
+            var pos = Enumerable.Range(0, e.Pos.Length / 2).Select(i => new SKPoint(e.Pos[i * 2], e.Pos[i * 2 + 1])).ToArray();
+            using var v = SKVertices.CreateCopy(SKVertexMode.Triangles, pos, null, e.Col.Select(x => new SKColor(x)).ToArray(),
+                e.Idx.Select(i => (ushort)i).ToArray());
+            using var sh = SKShader.CreateColor(Green);
+            using var p = new SKPaint { Shader = sh, IsAntialias = true };
+            c.DrawVertices(v, SKBlendMode.Modulate, p);
+        }
+    });
+
     // ---- The coverage target ----
 
     [Test]
@@ -226,11 +266,14 @@ public class MapDrawCostTests
 
     // drawCoverageEdgeSk and its constants (from its comment to the tool footprint's) on a stand-in that keeps every
     // mesh drawn and counts the paths made and stroked.
-    private static EdgeDrawn Edge(double[] perspM, string lines)
+    private static EdgeDrawn Edge(double[] perspM, string lines, string before = "")
     {
         var js = MapLayersJs();
         var edge = Regex.Match(js, @"\n// Crisp worked-area edge.*?\nfunction drawCoverageEdgeSk\(canvas\) \{.*?\n\}\n", RegexOptions.Singleline);
         Assert.That(edge.Success, "drawCoverageEdgeSk in js/map-layers.js");
+        // The stretches near the screen are found by the functions of the clip, further up.
+        var clip = Regex.Match(js, @"\n// ---- The painted cells cut off past a live pass's edge.*?\nfunction clipOutsideCoverageEdges\(canvas\) \{.*?\n\}\n", RegexOptions.Singleline);
+        Assert.That(clip.Success, "coverageEdgeStretches in js/map-layers.js");
         var script = new StringBuilder($$"""
             const EDGE_OFF = false;
             let coverageEdges = {{lines}};
@@ -270,7 +313,7 @@ public class MapDrawCostTests
             };
 
             """);
-        script.AppendLine(edge.Value);
+        script.AppendLine(clip.Value).AppendLine(edge.Value).AppendLine(before);
         script.AppendLine("""
             drawCoverageEdgeSk(canvas);
             process.stdout.write(JSON.stringify({ paths: log.paths, strokes: log.strokes, meshes: log.meshes, alive: log.alive, saves: canvas.saves }));

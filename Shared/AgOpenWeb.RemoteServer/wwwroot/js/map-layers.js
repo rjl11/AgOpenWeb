@@ -316,14 +316,87 @@ function drawCoverageSk(canvas) {
 // a strip there, from EDGE_CLIP_IN inside the swept edge (under the band's solid middle) to a cell and
 // EDGE_CLIP_OUT past it, and the band draws the edge. The strip is a path in field metres, clipped through
 // the ground's projection as the cells are drawn. Seen from above it is made again only when the lines or
-// the cell size change (the lines come about twice a second). Tilted, a point behind the near plane
+// the cell size change (the lines come about twice a second) or the screen moves on (below). Tilted, a point behind the near plane
 // projects to a flipped place and would turn the clip inside out, so the strips are cut at the plane as the
 // band's lines are (drawCoverageEdgeSk), and made again every frame. The clip is not anti-aliased: where it
 // starts the band lies over it, and where it ends nothing is painted.
+// Only the steps on the screen are in the path: Skia goes through all of it in every frame, and the lines
+// grow with the job (3000 points after 3.6 ha halved a slow terminal's frame rate). Seen from above it
+// reaches EDGE_CLIP_MARGIN past the screen, and is made again when the screen leaves that.
 const EDGE_CLIP_IN = 0.05, EDGE_CLIP_OUT = 0.1; // metres
-let _edgeClip = null, _edgeClipLines = null, _edgeClipCell = 0;
-// The strips' path; near: the least depth (w) a strip's point may have, or 0 seen from above (no cut).
-function makeCoverageEdgeClip(near) {
+const EDGE_CLIP_MARGIN = 0.25; // of the screen's longer side
+let _edgeClip = null, _edgeClipLines = null, _edgeClipCell = 0, _edgeClipView = null;
+// The screen's four sides as lines on the ground, tilted too: [a, b, c] with a*e + b*n + c the metres a point in
+// front of the camera is inside that side. A side that is no line on the ground (nothing to leave out) is not given.
+// px: for a screen that many CSS px bigger on every side.
+function screenSidesOnGround(px = 0) {
+  const M = perspM, sides = [];
+  const add = (a, b, c) => { const l = Math.hypot(a, b); if (l > 1e-9) sides.push([a / l, b / l, (c - a * camE - b * camN) / l]); };
+  add(M[0] + px * M[12], M[1] + px * M[13], M[3] + px * M[15]);
+  add((vw + px) * M[12] - M[0], (vw + px) * M[13] - M[1], (vw + px) * M[15] - M[3]);
+  add(M[4] + px * M[12], M[5] + px * M[13], M[7] + px * M[15]);
+  add((vh + px) * M[12] - M[4], (vh + px) * M[13] - M[5], (vh + px) * M[15] - M[7]);
+  return sides;
+}
+// The stretches of the outline that may show: [line, first point, last point], a step apart from every side in
+// `sides` by no more than reach (metres). A job's outline is a few lines of thousands of points of which the screen
+// shows some tens, so it is looked through in boxes round EDGE_BOX_STEPS steps, made when a new outline comes in.
+const EDGE_BOX_STEPS = 16;
+let _edgeBoxes = null, _edgeBoxLines = null;
+function coverageEdgeStretches(sides, reach) {
+  if (_edgeBoxLines !== coverageEdges) {
+    _edgeBoxes = coverageEdges.map(pl => {
+      const boxes = [];
+      for (let i = 0; i + 1 < pl.length; i += EDGE_BOX_STEPS) {
+        const to = Math.min(i + EDGE_BOX_STEPS, pl.length - 1);
+        let e0 = Infinity, e1 = -Infinity, n0 = Infinity, n1 = -Infinity;
+        for (let k = i; k <= to; k++) {
+          const { e, n } = pl[k];
+          if (e < e0) e0 = e; if (e > e1) e1 = e; if (n < n0) n0 = n; if (n > n1) n1 = n;
+        }
+        boxes.push(e0, e1, n0, n1);
+      }
+      return boxes;
+    });
+    _edgeBoxLines = coverageEdges;
+  }
+  const out = [];
+  for (let l = 0; l < coverageEdges.length; l++) {
+    const pl = coverageEdges[l], boxes = _edgeBoxes[l];
+    let from = -1;
+    for (let k = 0, i = 0; k < boxes.length; k += 4, i += EDGE_BOX_STEPS) {
+      let shows = true;
+      for (let q = 0; q < sides.length; q++) { // the box's corner furthest in from the side
+        const s = sides[q], a = s[0], b = s[1];
+        if (a * boxes[k + (a > 0 ? 1 : 0)] + b * boxes[k + (b > 0 ? 3 : 2)] + s[2] < -reach) { shows = false; break; }
+      }
+      if (shows) { if (from < 0) from = i; }
+      else if (from >= 0) { out.push([pl, from, i]); from = -1; }
+    }
+    if (from >= 0) out.push([pl, from, pl.length - 1]);
+  }
+  return out;
+}
+// Seen from above: the screen's sides, moved out by the margin, that the kept path is made for.
+function edgeClipView() {
+  const M = perspM, scale = Math.hypot(M[0], M[1]) / Math.abs(M[15]); // CSS px a metre
+  const margin = EDGE_CLIP_MARGIN * Math.max(vw, vh) / scale;
+  return { scale, sides: screenSidesOnGround().map(([a, b, c]) => [a, b, c + margin]) };
+}
+// The kept path still covers the screen, and not far more than it (zoomed in since).
+function edgeClipCoversScreen() {
+  const M = perspM, w = M[15], det = M[0] * M[5] - M[1] * M[4], v = _edgeClipView;
+  if (!v || Math.hypot(M[0], M[1]) / Math.abs(w) > 2 * v.scale) return false;
+  for (const x of [0, vw]) for (const y of [0, vh]) {
+    const p = x * w - M[3], q = y * w - M[7];
+    const e = camE + (p * M[5] - q * M[1]) / det, n = camN + (q * M[0] - p * M[4]) / det;
+    for (const [a, b, c] of v.sides) if (!(a * e + b * n + c >= 0)) return false;
+  }
+  return true;
+}
+// The strips' path; near: the least depth (w) a strip's point may have, or 0 seen from above (no cut); sides:
+// leave out the steps whose strip is wholly past one of these lines (screenSidesOnGround).
+function makeCoverageEdgeClip(near, sides = []) {
   const d0 = EDGE_HALF - EDGE_CLIP_IN, d1 = EDGE_HALF + cov.cellSize + EDGE_CLIP_OUT; // from the line, leftwards
   // A strip's corner is at most d1 from its line on the ground (a bend's wedge too), so its depth is at most
   // d1 * SLANT under the line's: the line is cut that much in front of the plane.
@@ -341,12 +414,16 @@ function makeCoverageEdgeClip(near) {
     else cmds.push(CK.MOVE_VERB, ax, ay, L, dx, dy, L, cx, cy, L, bx, by, CK.CLOSE_VERB);
     quads++;
   };
-  for (const pl of coverageEdges) {
+  for (const [pl, from, to] of coverageEdgeStretches(sides, d1)) {
     let pnx = NaN, pny = NaN; // the left of the step before, while the strip goes on unbroken
-    for (let i = 0; i + 1 < pl.length; i++) {
+    for (let i = from; i < to; i++) {
       let ae = pl[i].e, an = pl[i].n, be = pl[i + 1].e, bn = pl[i + 1].n;
       const sx = be - ae, sy = bn - an, l = Math.hypot(sx, sy);
       if (!(l > 1e-6)) continue;
+      // Both ends further past one side than the strip is wide: none of it shows, nor of its wedges.
+      let shows = true;
+      for (const [a, b, c] of sides) if (a * ae + b * an + c < -d1 && a * be + b * bn + c < -d1) { shows = false; break; }
+      if (!shows) { pnx = NaN; continue; }
       let whole = true;
       if (near) {
         const wa = depth(ae, an), wb = depth(be, bn);
@@ -373,14 +450,15 @@ function clipOutsideCoverageEdges(canvas) {
   const M = perspM, flat = Math.abs(M[12]) + Math.abs(M[13]) <= 1e-9 * Math.abs(M[15]);
   let clip, once = null;
   if (flat) {
-    if (_edgeClipLines !== coverageEdges || _edgeClipCell !== cov.cellSize) {
+    if (_edgeClipLines !== coverageEdges || _edgeClipCell !== cov.cellSize || !edgeClipCoversScreen()) {
       if (_edgeClip) _edgeClip.delete();
-      _edgeClip = makeCoverageEdgeClip(0);
+      _edgeClipView = edgeClipView();
+      _edgeClip = makeCoverageEdgeClip(0, _edgeClipView.sides);
       _edgeClipLines = coverageEdges; _edgeClipCell = cov.cellSize;
     }
     clip = _edgeClip;
   } else {
-    clip = once = makeCoverageEdgeClip(1); // the band's near plane: a metre in front of the camera
+    clip = once = makeCoverageEdgeClip(1, screenSidesOnGround()); // the band's near plane: a metre in front of the camera
   }
   if (!clip) return;
   try {
@@ -642,12 +720,12 @@ function drawCoverageEdgeSk(canvas) {
     }
   };
   try {
-    for (const pl of coverageEdges) {
-      if (pl.length < 2) continue;
+    // Only the stretches near the screen: where one is broken off, its end is off the screen too.
+    for (const [pl, from, to] of coverageEdgeStretches(screenSidesOnGround(EDGE_SLACK), EDGE_REACH)) {
       if (_edgeRun.length < pl.length * 2 + 4) _edgeRun = new Float64Array(pl.length * 4 + 4);
       const rs = _edgeRun;
       let rc = 0, prev = null, wPrev = 0;
-      for (let i = 0; i < pl.length; i++) {
+      for (let i = from; i <= to; i++) {
         const q = pl[i], w = pw(q.e, q.n);
         if (!(w >= LINE_NEAR)) { // behind the near plane: end the run where the segment crosses it
           if (rc) { const t = (LINE_NEAR - wPrev) / (w - wPrev); rs[rc * 2] = prev.e + (q.e - prev.e) * t; rs[rc * 2 + 1] = prev.n + (q.n - prev.n) * t; rc++; }

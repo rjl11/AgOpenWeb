@@ -134,6 +134,82 @@ public class CoverageEdgeClipTests
         });
     }
 
+    /// <summary>A long job's lines: 40 passes of 200 m, 6 m apart, with a point every 5 m (3280 points).</summary>
+    private const string LongJob = "(() => { const l = []; for (let p = 0; p < 40; p++) for (const s of [0, 1]) { const a = []; "
+        + "for (let i = 0; i <= 40; i++) a.push({ e: p * 6 + (s ? 5.7 : 0.3), n: (s ? 40 - i : i) * 5 }); l.push(a); } return l; })()";
+
+    // A frame's clip against the whole job's: each strip of the full path with a point on the screen must be in it.
+    private const string Compare = """
+        const canvas = { concat() {}, clipPath(p) { this.p = p; } };
+        const quads = p => { const q = []; for (const v of p.verbs) { if (v[0] === 'move') q.push([]); if (v[0] !== 'close') q[q.length - 1].push(v[1], v[2]); } return q; };
+        const onScreen = (e, n) => { const w = perspM[12] * (e - camE) + perspM[13] * (n - camN) + perspM[15];
+          const x = (perspM[0] * (e - camE) + perspM[1] * (n - camN) + perspM[3]) / w, y = (perspM[4] * (e - camE) + perspM[5] * (n - camN) + perspM[7]) / w;
+          return w > 0 && x >= 0 && x <= vw && y >= 0 && y <= vh; };
+        const seen = q => { for (let k = 0; k <= 20; k++) for (const s of [0, 1]) { // along both long sides
+          const a = s ? 6 : 0, b = s ? 4 : 2; if (onScreen(q[a] + (q[b] - q[a]) * k / 20, q[a + 1] + (q[b + 1] - q[a + 1]) * k / 20)) return true; } return false; };
+        const check = near => { clipOutsideCoverageEdges(canvas); const got = canvas.p ? quads(canvas.p) : [], keys = new Set(got.map(String));
+          const all = quads(makeCoverageEdgeClip(near)), needed = all.filter(seen);
+          return { all: all.length, got: got.length, needed: needed.length, missing: needed.filter(q => !keys.has(String(q))).length }; };
+
+        """;
+
+    [Test]
+    public void Only_the_strips_on_the_screen_are_clipped_and_none_of_them_is_missing()
+    {
+        // From above, 25 x 25 m of the 240 x 200 m job on the screen; then turned 30 degrees, then driven on.
+        var r = JsonDocument.Parse(Node(Script(LongJob, Cell, Compare + """
+            camE = 120; camN = 100;
+            const turn = deg => { const s = Math.sin(deg * Math.PI / 180) * 16, c = Math.cos(deg * Math.PI / 180) * 16;
+              perspM = [c, s, 0, 200, s, -c, 0, 200, 0, 0, 1, 0, 0, 0, 0, 1]; perspMInv = invert(perspM); };
+            const views = [];
+            turn(0); views.push(check(0));
+            turn(30); views.push(check(0));
+            for (let i = 0; i < 12; i++) { camE += 1.3; camN += 2.1; views.push(check(0)); }
+            out(JSON.stringify({ views, made }));
+            """))).RootElement;
+
+        Assert.Multiple(() =>
+        {
+            foreach (var v in r.GetProperty("views").EnumerateArray())
+            {
+                Assert.That(v.GetProperty("needed").GetInt32(), Is.GreaterThan(20), "the view shows strips");
+                Assert.That(v.GetProperty("missing").GetInt32(), Is.Zero, "a strip on the screen is not clipped");
+                Assert.That(v.GetProperty("got").GetInt32(), Is.LessThan(v.GetProperty("all").GetInt32() / 10), "the rest of the job is left out");
+            }
+        });
+    }
+
+    [Test]
+    public void Tilted_only_the_strips_on_the_screen_are_clipped_and_none_of_them_is_missing()
+    {
+        var r = JsonDocument.Parse(Node(Script(LongJob, Cell, Compare + """
+            camE = 120; camN = 100;
+            out(JSON.stringify(check(1)));
+            """, perspM: Tilted(60, 15, 340)))).RootElement;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(r.GetProperty("needed").GetInt32(), Is.GreaterThan(20), "the view shows strips");
+            Assert.That(r.GetProperty("missing").GetInt32(), Is.Zero, "a strip on the screen is not clipped");
+            Assert.That(r.GetProperty("got").GetInt32(), Is.LessThan(r.GetProperty("all").GetInt32()), "what is beside the view is left out");
+        });
+    }
+
+    [Test]
+    public void From_above_the_path_is_kept_while_the_screen_stays_within_its_margin()
+    {
+        // The margin is 0.25 x 400 px = 6.25 m. Zoomed in to over twice the scale it is made again, smaller.
+        var r = Node(Script(LongJob, Cell, """
+            const canvas = { concat() {}, clipPath() {} }, at = [];
+            const draw = () => { clipOutsideCoverageEdges(canvas); at.push(made); };
+            camE = 120; camN = 100; draw();
+            camN += 3; draw(); camN += 3; draw(); camN += 3; draw();
+            perspM = [40, 0, 0, 200, 0, -40, 0, 200, 0, 0, 1, 0, 0, 0, 0, 1]; draw(); draw();
+            out(at.join() + ' alive=' + alive);
+            """));
+        Assert.That(r, Is.EqualTo("1,1,1,2,3,3 alive=1"));
+    }
+
     // Tilted from straight down, looking north from `height` up: w is the depth in metres (as MapDrawCostTests).
     private static double[] Tilted(double tiltDeg, double height, double focal)
     {
@@ -201,8 +277,9 @@ public class CoverageEdgeClipTests
             let coverageEdges = {{lines}};
             const cov = { cellSize: {{cell}} };
             let camE = 3, camN = 4;
-            const perspM = {{(perspM is null ? "[16,0,0,200, 0,-16,0,200, 0,0,1,0, 0,0,0,1]" : "[" + string.Join(", ", perspM.Select(v => v.ToString("R", CultureInfo.InvariantCulture))) + "]")}};
-            const perspMInv = {{(perspM is null ? "[1/16,0,0,-12.5, 0,-1/16,0,12.5, 0,0,1,0, 0,0,0,1]" : "invert(perspM)")}};
+            const vw = {{W}}, vh = {{H}};
+            let perspM = {{(perspM is null ? "[16,0,0,200, 0,-16,0,200, 0,0,1,0, 0,0,0,1]" : "[" + string.Join(", ", perspM.Select(v => v.ToString("R", CultureInfo.InvariantCulture))) + "]")}};
+            let perspMInv = {{(perspM is null ? "[1/16,0,0,-12.5, 0,-1/16,0,12.5, 0,0,1,0, 0,0,0,1]" : "invert(perspM)")}};
             function invert(m) { // Gauss-Jordan on a 4 x 4
               const a = m.slice(), r = [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1];
               for (let c = 0; c < 4; c++) {
