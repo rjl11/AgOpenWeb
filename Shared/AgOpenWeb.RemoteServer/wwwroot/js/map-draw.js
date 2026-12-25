@@ -508,19 +508,15 @@ function drawHitchSk(canvas) {
   if (!tool || !p || (!tool.e && !tool.n)) return;
   const veh = config && config.vehicle, tl = config && config.tool;
   if (!veh || !tl) return;
-  if (!SKP.hitch) {
-    SKP.hitch = new CK.Paint();
-    SKP.hitch.setStyle(CK.PaintStyle.Stroke);
-    SKP.hitch.setColor(ckColor('#FFFF00'));
-    SKP.hitch.setStrokeWidth(3);
-    SKP.hitch.setAntiAlias(true);
-    SKP.hitch.setStrokeCap(CK.StrokeCap.Round);
-  }
+  const lines = newMesh(), line = (e1, n1, e2, n2) => {
+    const c = clipNear(e1, n1, e2, n2);
+    if (c) meshLine(lines, w2s(c[0], c[1]), w2s(c[2], c[3]), HITCH_ARGB, 3);
+  };
   const type = tl.type | 0; // 0 front, 1 rear, 2 TBT, 3 trailing (ToolConfigDto)
   if (type === 3 || type === 2) {
     // Trailing / TBT: a single tongue line from the vehicle hitch pivot to the tool.
-    if (tick && tick.hitchE != null && (tick.hitchE || tick.hitchN))
-      strokePtsSk(canvas, [{ e: tick.hitchE, n: tick.hitchN }, { e: tool.e, n: tool.n }], false, SKP.hitch);
+    if (tick && tick.hitchE != null && (tick.hitchE || tick.hitchN)) line(tick.hitchE, tick.hitchN, tool.e, tool.n);
+    drawMeshSk(canvas, lines);
     return;
   }
   // Mounted (front/rear 3-point): two arms from the tractor mount (rear axle, or
@@ -531,8 +527,9 @@ function drawHitchSk(canvas) {
   const baseE = p.e + (front ? Math.sin(p.heading) * veh.wheelbase : 0);
   const baseN = p.n + (front ? Math.cos(p.heading) * veh.wheelbase : 0);
   const ps = Math.cos(p.heading), pc = -Math.sin(p.heading); // perpendicular
-  strokePtsSk(canvas, [{ e: baseE - ps * spread, n: baseN - pc * spread }, { e: tool.e, n: tool.n }], false, SKP.hitch);
-  strokePtsSk(canvas, [{ e: baseE + ps * spread, n: baseN + pc * spread }, { e: tool.e, n: tool.n }], false, SKP.hitch);
+  line(baseE - ps * spread, baseN - pc * spread, tool.e, tool.n);
+  line(baseE + ps * spread, baseN + pc * spread, tool.e, tool.n);
+  drawMeshSk(canvas, lines);
 }
 // Pure Pursuit goal marker (#95): where the steering aims — the engaged target, or before
 // engaging the point it would chase — as AgOpenGPS's yellow goal square. A lazy (long)
@@ -866,4 +863,66 @@ function cutPath(poly, to) {
 function imageCutPath(minE, minN, maxE, maxN, w, h) {
   const poly = groundCut(minE, minN, maxE, maxN), kx = w / (maxE - minE), ky = h / (maxN - minN);
   return poly ? cutPath(poly, (e, n) => [(e - minE) * kx, (maxN - n) * ky]) : poly;
+}
+// ---- Small shapes that move every frame, as one mesh ----
+// Skia keeps the mask of a small anti-aliased shape in an atlas, to use it again. A shape made anew every frame in
+// screen px (tilted, the outline of each section of the tool and the hitch's lines) never is: each frame filled the
+// atlas further with masks of no use. On a GPU where Skia draws these shapes that way (Vivante GC2000, WebGL 1) the
+// atlas came to its second page after one to five minutes of tilted work, and there Skia's own list of its places
+// ended up in a ring: CanvasKit never came back from the frame, and the page hung. Triangles need no mask, and all
+// of them go in one call.
+const HITCH_ARGB = 0xFFFFFF00, MESH_FADE = 0.5; // device px each way of a side's true place that it fades over
+function newMesh() { return { pos: [], col: [], idx: [] }; }
+// A colour of ckColor's (0-1 each) as a vertex takes it.
+function argbOf(c) { const b = v => Math.round(v * 255); return ((b(c[3]) << 24) | (b(c[0]) << 16) | (b(c[1]) << 8) | b(c[2])) >>> 0; }
+// A four-sided convex shape: its corners [x, y] in CSS px, filled, with an outline `width` px wide on its sides
+// (0: none). Rings of its corners, moved out and in from the sides: clear, outline, outline, fill.
+function meshBox(m, q, fill, line, width) {
+  let area = 0;
+  for (let i = 0; i < 4; i++) { const a = q[i], b = q[(i + 1) % 4]; area += a[0] * b[1] - b[0] * a[1]; }
+  if (!(Math.abs(area) > 1e-6)) return; // seen from its edge, or not a number
+  const turn = Math.sign(area), side = [];
+  let deep = Infinity; // how far the sides can move in before they meet
+  for (let i = 0; i < 4; i++) {
+    const a = q[i], b = q[(i + 1) % 4], l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (!(l > 1e-6)) return;
+    const nx = turn * (b[1] - a[1]) / l, ny = -turn * (b[0] - a[0]) / l; // outwards
+    side.push([nx, ny, nx * a[0] + ny * a[1]]);
+    deep = Math.min(deep, Math.max(...q.map(p => nx * a[0] + ny * a[1] - nx * p[0] - ny * p[1])) * 0.49);
+  }
+  const f = MESH_FADE / dpr, h = width / 2, clear = c => (c & 0xFFFFFF) >>> 0;
+  const rings = width > 0 ? [[h + f, clear(line)], [h - f, line], [f - h, line], [-h - f, fill]] : [[f, clear(fill)], [-f, fill]];
+  const first = m.pos.length / 2;
+  for (const [out, colour] of rings) {
+    const d = Math.max(out, -deep);
+    for (let i = 0; i < 4; i++) { // the corner where this side and the one before it meet, both moved out by d
+      const s = side[(i + 3) % 4], t = side[i], det = s[0] * t[1] - t[0] * s[1];
+      if (Math.abs(det) < 1e-3) { m.pos.push(q[i][0] + t[0] * d, q[i][1] + t[1] * d); }
+      else m.pos.push(((s[2] + d) * t[1] - (t[2] + d) * s[1]) / det, (s[0] * (t[2] + d) - t[0] * (s[2] + d)) / det);
+      m.col.push(colour);
+    }
+  }
+  const last = first + 4 * (rings.length - 1);
+  for (let r = first; r < last; r += 4) for (let i = 0; i < 4; i++) {
+    const j = (i + 1) % 4;
+    m.idx.push(r + i, r + j, r + 4 + i, r + j, r + 4 + j, r + 4 + i);
+  }
+  m.idx.push(last, last + 1, last + 2, last, last + 2, last + 3);
+}
+// A straight line `width` px wide, its ends half its width past the two places.
+function meshLine(m, a, b, colour, width) {
+  const l = Math.hypot(b[0] - a[0], b[1] - a[1]), h = width / 2;
+  if (!(l > 1e-6)) return;
+  const ux = (b[0] - a[0]) / l * h, uy = (b[1] - a[1]) / l * h;
+  meshBox(m, [[a[0] - ux - uy, a[1] - uy + ux], [b[0] + ux - uy, b[1] + uy + ux], [b[0] + ux + uy, b[1] + uy - ux], [a[0] - ux + uy, a[1] - uy - ux]], colour, 0, 0);
+}
+function drawMeshSk(canvas, m) {
+  if (!m.idx.length) return;
+  if (!SKP.mesh) { // white: the vertices' colours as they are
+    SKP.mesh = new CK.Paint();
+    SKP.mesh.setShader(CK.Shader.MakeColor(CK.Color(255, 255, 255, 1), CK.ColorSpace.SRGB));
+  }
+  const pos = new Float32Array(m.pos);
+  const verts = CK.MakeVertices(CK.VertexMode.Triangles, pos, pos, new Uint32Array(m.col), new Uint16Array(m.idx), false);
+  try { canvas.drawVertices(verts, CK.BlendMode.Modulate, SKP.mesh); } finally { verts.delete(); }
 }

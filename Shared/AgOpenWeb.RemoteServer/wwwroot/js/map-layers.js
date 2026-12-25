@@ -751,8 +751,8 @@ function drawCoverageEdgeSk(canvas) {
 // Tool footprint: each section a filled 2 m-deep rect (coloured by ColorCode) with a
 // thin black outline + a 0.05 m inter-section gap. The four
 // world corners come from the perpendicular (left/right) and forward (depth) directions;
-// all four are projected via w2s (the tool is always near the camera, so no near-plane
-// clipping is needed) and filled/stroked as a quad.
+// all four are projected via w2s and go into one mesh (meshBox: a path each would fill Skia's
+// atlas). A section behind the near plane (the map panned away from the tool) is left out.
 function toolFootprintSk(canvas) {
   const t = renderTool();
   if (!t || !scene || !scene.toolSections || !scene.toolSections.length) return;
@@ -763,26 +763,25 @@ function toolFootprintSk(canvas) {
   const depth = 1.0, halfGap = 0.025;                    // toolDepth 2 m; 0.05 m gap
   const secs = (tick && tick.sections) || [];
   const quad = (L, R) => {
-    const cmds = [];
+    const at = [];
     const corners = [[L, -depth], [R, -depth], [R, depth], [L, depth]];
     for (let k = 0; k < 4; k++) {
       const off = corners[k][0], d = corners[k][1];
-      const xy = w2s(t.e + ps * off + hs * d, t.n + pc * off + hc * d);
-      cmds.push(k === 0 ? CK.MOVE_VERB : CK.LINE_VERB, xy[0], xy[1]);
+      const e = t.e + ps * off + hs * d, n = t.n + pc * off + hc * d;
+      if (pw(e, n) < 1.0) return null;
+      at.push(w2s(e, n));
     }
-    cmds.push(CK.CLOSE_VERB);
-    return CK.Path.MakeFromCmds(cmds);
+    return at;
   };
+  const m = newMesh();
   for (let i = 0; i < scene.toolSections.length; i++) {
     const span = scene.toolSections[i];
     const L = span.left + halfGap, R = span.right - halfGap;
     if (R - L < 0.01) continue;
-    const path = quad(L, R);
-    if (!path) continue;
-    canvas.drawPath(path, SKP.sectionFill[secs[i]] || SKP.sectionFill[5]);
-    canvas.drawPath(path, SKP.sectionOutline);
-    path.delete();
+    const q = quad(L, R);
+    if (q) meshBox(m, q, SKP.sectionFill[secs[i]] ?? SKP.sectionFill[5], 0xFF000000, 1.2);
   }
+  drawMeshSk(canvas, m);
 }
 // Lightbar — screen-space LED strip, identical logic/geometry to the 2D
 // lightbar(). The arrow + cm/label text lives in the HUD div (no CanvasKit font

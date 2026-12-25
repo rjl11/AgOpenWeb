@@ -205,11 +205,8 @@ function buildSkPaints() {
     p.setAntiAlias(true);
     return p;
   });
-  // Section footprint: filled 2 m-deep rects per ColorCode + a thin black outline.
-  SKP.sectionFill = SECTION_COLORS.map((c) => fill(c));
-  SKP.sectionOutline = mk('#000000', 1.2);
-  SKP.sectionOutline.setStrokeCap(CK.StrokeCap.Butt);
-  SKP.sectionOutline.setStrokeJoin(CK.StrokeJoin.Miter);
+  // Section footprint: 2 m-deep rects filled per ColorCode, vertex colours (toolFootprintSk).
+  SKP.sectionFill = SECTION_COLORS.map((c) => argbOf(ckColor(c)));
   // Lightbar arrow fill — one reusable paint, recoloured per facet.
   SKP.lbFill = new CK.Paint();
   SKP.lbFill.setStyle(CK.PaintStyle.Fill);
