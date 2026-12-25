@@ -285,3 +285,61 @@ addEventListener('keydown', e => {
   if (!iHoldControl) { flashHint(tr('Observing — take control to use hotkeys')); return; }
   transport.send(cmd);
 });
+
+// ---- a terminal's own buttons and knob (?hwkeys) ----
+// A cab terminal run as a kiosk (Day/Night, OK, Back, Home, Menu and a knob) sends them as the keys
+// below and the knob as a wheel. Only with ?hwkeys in the address: on a keyboard Enter and Home are left alone.
+// None of them steers or works a section: a knee against the terminal must not.
+function press(el) {
+  if (!el || el.disabled || !el.offsetParent) return false;
+  // With its release: a press from a pointer still down is dropped as a ghost (GHOST_PRESS_MS above).
+  for (const t of ['pointerdown', 'pointerup']) el.dispatchEvent(new PointerEvent(t, { bubbles: true, cancelable: true }));
+  return true;
+}
+// Back: the topmost thing open, one press each. False when there was nothing.
+function hwBack() {
+  if (HP.root.classList.contains('open')) { if (!HP.cancel.hidden) answerHostPrompt(false); return true; }
+  if (dialogHost.classList.contains('open')) return press(dialogHost.querySelector('.dlg-card.open .dlg-cancel')) || press(dialogHost.querySelector('.dlg-backdrop'));
+  if (isTyping()) { hideKeyboard(); return true; }
+  for (const fly of [bnFlags, bnAb]) if (fly.classList.contains('open')) { bnToggleFly(fly); return true; }
+  if (LN_NAV_PANELS.some(id => document.getElementById(id).classList.contains('open'))) { lnCloseAll(); return true; }
+  // Whatever is being drawn or picked on the map, as Esc does.
+  if (satBnd || abFlow || hlFlow || editSession || mapTap) { dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); return true; }
+  return false;
+}
+const HW_KEYS = {
+  PowerOff() { transport.send('display.toggleTheme'); }, // the Day/Night button
+  Enter() { // OK: yes to the question on the screen, if it has one yes
+    if (HP.root.classList.contains('open')) { answerHostPrompt(true); return; }
+    const yes = dialogHost.classList.contains('open') ? dialogHost.querySelectorAll('.dlg-card.open .dlg-ok') : [];
+    if (yes.length === 1) press(yes[0]);
+  },
+  BrowserBack() { hwBack(); },
+  Home() { // the map with the tractor on it, whatever was open (a question stays: it wants an answer)
+    if (!HP.root.classList.contains('open') && !dialogHost.classList.contains('open')) for (let i = 0; i < 4 && hwBack(); i++);
+    cameraMode = 1;
+    const rp = renderPose();
+    if (rp) { camE = rp.e; camN = rp.n; }
+  },
+  ContextMenu() { press(document.getElementById('ln-filemenu')); }, // Menu: opens it, and closes it again
+};
+// The knob scrolls the panel that is open; with none it zooms the map, as the wheel does.
+function hwScrollable() {
+  const panel = document.querySelector('.ln-panel.open');
+  const all = panel ? [panel, ...panel.querySelectorAll('*')] : [];
+  return all.find(el => el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY));
+}
+if (new URLSearchParams(location.search).has('hwkeys')) {
+  addEventListener('keydown', e => {
+    const act = HW_KEYS[e.key];
+    if (!act || (e.key === 'Enter' && isTyping())) return; // Enter ends what is being typed
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (!e.repeat) act();
+  }, true);
+  addEventListener('wheel', e => {
+    const el = _fingers ? null : hwScrollable();
+    if (!el) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    el.scrollTop += Math.sign(e.deltaY) * 60;
+  }, { capture: true, passive: false });
+}
