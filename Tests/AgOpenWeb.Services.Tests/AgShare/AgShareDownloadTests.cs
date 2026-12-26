@@ -210,4 +210,72 @@ public class AgShareDownloadTests
         }
         finally { Directory.Delete(dir, true); }
     }
+
+    // A square obstacle; its south-west corner at (e, n).
+    private static List<CoordinateDto> Hole(double e, double n, double size = 20) =>
+        new() { Up(e, n), Up(e + size, n), Up(e + size, n + size), Up(e, n + size), Up(e, n) };
+
+    private static readonly List<CoordinateDto> BigOuter = new() { Up(0, 0), Up(500, 0), Up(500, 400), Up(0, 400), Up(0, 0) };
+
+    [Test]
+    public async Task ADownloadedObstacle_IsOneToAvoid()
+    {
+        // It was written drive-through: U-turns and headlands ignored it.
+        var dir = Path.Combine(Path.GetTempPath(), "agshare-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            await FieldFileWriter.WriteAllFilesAsync(AgShareFieldParser.Parse(Dto(new() { BigOuter, Hole(100, 100), Hole(300, 200) })), dir);
+
+            var inner = new FieldService().LoadField(dir).Boundary!.InnerBoundaries;
+            Assert.That(inner.Select(b => b.IsDriveThrough), Is.EqualTo(new[] { false, false }));
+        }
+        finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+    }
+
+    [Test]
+    public async Task Redownload_KeepsWhatWasSetForEachObstacle()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "agshare-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var fields = new FieldService();
+            await FieldFileWriter.WriteAllFilesAsync(AgShareFieldParser.Parse(Dto(new() { BigOuter, Hole(100, 100), Hole(300, 200) })), dir);
+            var field = fields.LoadField(dir);
+            field.DirectoryPath = dir;
+            field.Boundary!.OuterBoundary!.IsHard = true;
+            field.Boundary.InnerBoundaries[0].IsDriveThrough = true;
+            field.Boundary.InnerBoundaries[1].IsHard = true;
+            fields.SaveField(field);
+
+            // The same two in the other order and half a metre off, and a new one in between.
+            await FieldFileWriter.WriteAllFilesAsync(AgShareFieldParser.Parse(
+                Dto(new() { BigOuter, Hole(300.5, 200), Hole(200, 50), Hole(100, 100.5) })), dir);
+
+            var b = fields.LoadField(dir).Boundary!;
+            Assert.That(b.OuterBoundary!.IsHard, Is.True, "the fence round the field");
+            Assert.That(b.InnerBoundaries.Select(i => i.IsDriveThrough), Is.EqualTo(new[] { false, false, true }));
+            Assert.That(b.InnerBoundaries.Select(i => i.IsHard), Is.EqualTo(new[] { true, false, false }));
+        }
+        finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+    }
+
+    [Test]
+    public async Task Redownload_AnObstacleOfAnotherSize_IsANewOne()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "agshare-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var fields = new FieldService();
+            await FieldFileWriter.WriteAllFilesAsync(AgShareFieldParser.Parse(Dto(new() { BigOuter, Hole(100, 100) })), dir);
+            var field = fields.LoadField(dir);
+            field.DirectoryPath = dir;
+            field.Boundary!.InnerBoundaries[0].IsDriveThrough = true;
+            fields.SaveField(field);
+
+            await FieldFileWriter.WriteAllFilesAsync(AgShareFieldParser.Parse(Dto(new() { BigOuter, Hole(100, 100, 40) })), dir);
+
+            Assert.That(fields.LoadField(dir).Boundary!.InnerBoundaries[0].IsDriveThrough, Is.False);
+        }
+        finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+    }
 }

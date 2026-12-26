@@ -141,6 +141,8 @@ namespace AgOpenWeb.Services.AgShare
         /// field replaces those and keeps the rest (headland, background image); with no rings
         /// in the download the existing boundary stays. An earlier download still in AgOpenGPS
         /// files is imported first, so it can't win over this one on the next open.
+        /// AgShare stores only the shape of a ring: drive-through and hard edge are kept from the
+        /// obstacle that was there, and a new obstacle is one to avoid, as a recorded one.
         /// </summary>
         private static void WriteFieldGeoJson(string fieldDir, Wgs84 origin, List<List<LocalPoint>>? boundaries)
         {
@@ -161,6 +163,8 @@ namespace AgOpenWeb.Services.AgShare
             if (boundaries is { Count: > 0 })
             {
                 var boundary = field.Boundary ?? new Boundary();
+                bool outerIsHard = boundary.OuterBoundary?.IsHard ?? false;
+                var known = boundary.InnerBoundaries.ToList();
                 boundary.OuterBoundary = null;
                 boundary.InnerBoundaries.Clear();
                 for (int i = 0; i < boundaries.Count; i++)
@@ -170,11 +174,19 @@ namespace AgOpenWeb.Services.AgShare
                         polygon.Points.Add(new BoundaryPoint(pt.Easting, pt.Northing, pt.Heading));
                     polygon.UpdateBounds();
                     if (i == 0)
+                    {
+                        polygon.IsHard = outerIsHard;
                         boundary.OuterBoundary = polygon;
+                    }
                     else
                     {
-                        // Holes were written drive-through, as before.
-                        polygon.IsDriveThrough = true;
+                        // Every hole was written drive-through: U-turns and headlands then went
+                        // over the obstacle.
+                        if (known.Find(k => SameExtent(k, polygon)) is { } same)
+                        {
+                            polygon.IsDriveThrough = same.IsDriveThrough;
+                            polygon.IsHard = same.IsHard;
+                        }
                         boundary.InnerBoundaries.Add(polygon);
                     }
                 }
@@ -182,6 +194,20 @@ namespace AgOpenWeb.Services.AgShare
             }
 
             fields.SaveField(field);
+        }
+
+        /// <summary>
+        /// Whether two rings are the same obstacle: each side of their extents within a metre.
+        /// The points can't be compared, an imported ring keeps fewer of them.
+        /// </summary>
+        private static bool SameExtent(BoundaryPolygon a, BoundaryPolygon b)
+        {
+            const double toleranceM = 1.0;
+            if (a.Points.Count == 0 || b.Points.Count == 0) return false;
+            return Math.Abs(a.Points.Min(p => p.Easting) - b.Points.Min(p => p.Easting)) <= toleranceM
+                && Math.Abs(a.Points.Max(p => p.Easting) - b.Points.Max(p => p.Easting)) <= toleranceM
+                && Math.Abs(a.Points.Min(p => p.Northing) - b.Points.Min(p => p.Northing)) <= toleranceM
+                && Math.Abs(a.Points.Max(p => p.Northing) - b.Points.Max(p => p.Northing)) <= toleranceM;
         }
 
         /// <summary>
